@@ -140,7 +140,7 @@ pub fn model_dimensions(model: &str) -> (u32, u32) {
         "5in83" | "5in83_v2" => (648, 480),
         "7in5" | "7in5_v2" => (800, 480),
         other => {
-            log::warn!("eink: unknown panel model '{other}', defaulting to 400x300 (4in2)");
+            tracing::warn!("eink: unknown panel model '{other}', defaulting to 400x300 (4in2)");
             (400, 300)
         }
     }
@@ -234,14 +234,14 @@ impl EinkDisplay {
                         Ok(Ok(hw)) => (Box::new(hw), EinkMode::Hardware),
                         Ok(Err(e)) => {
                             if mode == EinkMode::Hardware {
-                                log::warn!("eink hardware init failed ({e}); using terminal mode");
+                                tracing::warn!("eink hardware init failed ({e}); using terminal mode");
                             } else {
-                                log::info!("eink hardware unavailable ({e}); using terminal mode");
+                                tracing::info!("eink hardware unavailable ({e}); using terminal mode");
                             }
                             (Box::new(terminal::EinkTerminalBackend::with_config(options.emulate, options.refresh_ms)), EinkMode::Terminal)
                         }
                         Err(_) => {
-                            log::error!(
+                            tracing::error!(
                                 "eink hardware init timed out after {}s — BUSY never released; \
                                  check the ribbon seating and HAT config switches (4-line SPI = 0, Display Config = A); \
                                  using terminal mode",
@@ -253,7 +253,7 @@ impl EinkDisplay {
                 }
                 #[cfg(not(all(feature = "eink", any(target_arch = "arm", target_arch = "aarch64"))))]
                 {
-                    log::info!(
+                    tracing::info!(
                         "eink hardware backend unavailable on this target/feature set; using terminal mode"
                     );
                     (Box::new(terminal::EinkTerminalBackend::with_config(options.emulate, options.refresh_ms)), EinkMode::Terminal)

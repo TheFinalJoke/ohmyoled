@@ -89,13 +89,9 @@ impl CoingeckoProvider {
             symbol,
             current,
             previous_close,
-            day: day.map(|p| HistorySeries::from_closes(p.closes)).unwrap_or_else(|_| HistorySeries::from_closes(vec![])),
-            month: month
-                .map(|p| HistorySeries::from_closes(p.closes))
-                .unwrap_or_else(|_| HistorySeries::from_closes(vec![])),
-            year: year
-                .map(|p| HistorySeries::from_closes(p.closes))
-                .unwrap_or_else(|_| HistorySeries::from_closes(vec![])),
+            day: history_or_empty(day),
+            month: history_or_empty(month),
+            year: history_or_empty(year),
         })
     }
 
@@ -113,6 +109,13 @@ impl CoingeckoProvider {
             msg: format!("market_chart days={days} returned no usable prices"),
         })
     }
+}
+
+/// Collapse a per-window fetch result into a `HistorySeries`, falling
+/// back to an empty series when that window's fetch failed.
+fn history_or_empty(r: Result<ParsedHistory, ApiError>) -> HistorySeries {
+    r.map(|p| HistorySeries::from_closes(p.closes))
+        .unwrap_or_else(|_| HistorySeries::from_closes(vec![]))
 }
 
 #[derive(Debug)]

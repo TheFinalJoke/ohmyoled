@@ -228,27 +228,25 @@ impl Sport {
             ])
         }
     }
-}
-pub fn validate(user_input: String, sport: &SportsTypes) -> Result<Logo, String> {
-    let mut valid_choices = match sport {
-        SportsTypes::BASEBALL => Sport::build_baseball(),
-        SportsTypes::BASKETBALL => Sport::build_basketball(),
-        SportsTypes::FOOTBALL => Sport::build_football(),
-        SportsTypes::HOCKEY => Sport::build_hockey(),
-    };
-    match valid_choices.teams.remove(user_input.as_str()) {
-        Some(logo) => Ok(logo),
-        None => Err("That is not a valid team".to_string()),
+    /// Build the full team roster for a given sport. Shared by [`validate`]
+    /// and [`print_teams`] so the sport -> builder mapping lives in one place.
+    fn build_for(sport: &SportsTypes) -> Self {
+        match sport {
+            SportsTypes::BASEBALL => Self::build_baseball(),
+            SportsTypes::BASKETBALL => Self::build_basketball(),
+            SportsTypes::FOOTBALL => Self::build_football(),
+            SportsTypes::HOCKEY => Self::build_hockey(),
+        }
     }
 }
+pub fn validate(user_input: String, sport: &SportsTypes) -> Result<Logo, String> {
+    Sport::build_for(sport)
+        .teams
+        .remove(user_input.as_str())
+        .ok_or_else(|| "That is not a valid team".to_string())
+}
 pub fn print_teams(sport: &SportsTypes) {
-    let valid_choices = match sport {
-        SportsTypes::BASEBALL => Sport::build_baseball(),
-        SportsTypes::BASKETBALL => Sport::build_basketball(),
-        SportsTypes::FOOTBALL => Sport::build_football(),
-        SportsTypes::HOCKEY => Sport::build_hockey(),
-    };
-    for team in valid_choices.teams.keys() {
+    for team in Sport::build_for(sport).teams.keys() {
         println!("{}", team);
     }
 }

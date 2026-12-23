@@ -38,6 +38,7 @@
 //! endpoint, no auth, 30-minute refresh.
 
 use crate::api::launch::{LaunchStatus, UpcomingLaunch};
+use crate::matrix::cells::truncate_to_width;
 use crate::matrix::error::RenderError;
 use crate::matrix::renderer::Renderer;
 use async_trait::async_trait;
@@ -299,29 +300,6 @@ fn mission_scroll_px(tick: u32, text_w: i32, overflows: bool) -> i32 {
         // Trail pause holds the line just off the right edge, then loops.
         scroll_frames as i32
     }
-}
-
-/// Truncate `s` to the widest prefix that fits `max_px` in `font`. The
-/// last fitting character gets an `…` appended when text was cut.
-fn truncate_to_width(s: &str, max_px: i32, font: &Font) -> String {
-    if font.text_width(s) <= max_px {
-        return s.to_string();
-    }
-    // ASCII "..." — the pixel font has no glyph for U+2026, which would render
-    // as a .notdef circle.
-    let ellipsis = "...";
-    let ellipsis_w = font.text_width(ellipsis);
-    let mut out = String::new();
-    for ch in s.chars() {
-        let mut probe = out.clone();
-        probe.push(ch);
-        if font.text_width(&probe) + ellipsis_w > max_px {
-            break;
-        }
-        out = probe;
-    }
-    out.push_str(ellipsis);
-    out
 }
 
 #[cfg(test)]

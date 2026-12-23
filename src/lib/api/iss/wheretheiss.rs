@@ -12,7 +12,7 @@
 use super::model::IssState;
 use crate::api::error::ApiError;
 use crate::api::http::get_json;
-use crate::api::iss::haversine_km;
+use crate::api::iss::{haversine_km, validate_lat_lon};
 use serde::Deserialize;
 
 #[derive(Debug, Clone)]
@@ -30,18 +30,7 @@ pub struct WhereTheIssProvider {
 
 impl WhereTheIssProvider {
     pub fn new(cfg: WhereTheIssConfig) -> Result<Self, ApiError> {
-        if !(-90.0..=90.0).contains(&cfg.user_lat) {
-            return Err(ApiError::Config(format!(
-                "iss: user_lat {} outside [-90, 90]",
-                cfg.user_lat
-            )));
-        }
-        if !(-180.0..=180.0).contains(&cfg.user_lon) {
-            return Err(ApiError::Config(format!(
-                "iss: user_lon {} outside [-180, 180]",
-                cfg.user_lon
-            )));
-        }
+        validate_lat_lon("iss", cfg.user_lat, cfg.user_lon)?;
         Ok(Self {
             user_lat: cfg.user_lat,
             user_lon: cfg.user_lon,

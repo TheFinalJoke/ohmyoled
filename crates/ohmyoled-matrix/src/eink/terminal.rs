@@ -59,6 +59,14 @@ const EMU_FLASH_FRAMES: usize = 4;
 /// `OHMYOLED_EINK_REFRESH_MS`.
 const EMU_DEFAULT_REFRESH_MS: u64 = 2500;
 
+/// Write `s` to stdout and flush immediately. Used for every terminal paint
+/// below so the write+flush pair isn't repeated at each call site.
+fn write_stdout(s: &str) {
+    let mut out = std::io::stdout();
+    let _ = out.write_all(s.as_bytes());
+    let _ = out.flush();
+}
+
 /// `OHMYOLED_EINK_EMULATE` as a tri-state: `Some(true/false)` when set,
 /// `None` when unset (so a config default can apply).
 fn emulate_from_env() -> Option<bool> {
@@ -139,7 +147,9 @@ impl EinkTerminalBackend {
             .unwrap_or(EMU_DEFAULT_REFRESH_MS);
         Self {
             mode: RenderMode::from_env(),
-            png_path: std::env::var("OHMYOLED_EINK_PNG").ok().filter(|s| !s.is_empty()),
+            png_path: std::env::var("OHMYOLED_EINK_PNG")
+                .ok()
+                .filter(|s| !s.is_empty()),
             fallback_png: std::env::temp_dir().join("ohmyoled-eink-preview.png"),
             hinted: false,
             emulate,
@@ -199,9 +209,11 @@ impl EinkTerminalBackend {
 
     /// The PNG path frames are refreshed to (explicit override, else temp file).
     fn png_target(&self) -> &str {
-        self.png_path
-            .as_deref()
-            .unwrap_or_else(|| self.fallback_png.to_str().unwrap_or("ohmyoled-eink-preview.png"))
+        self.png_path.as_deref().unwrap_or_else(|| {
+            self.fallback_png
+                .to_str()
+                .unwrap_or("ohmyoled-eink-preview.png")
+        })
     }
 
     /// Paint one settled frame: write the PNG, emit to the terminal, and log the
@@ -222,8 +234,7 @@ impl EinkTerminalBackend {
                 buf.push_str(&format!(
                     "\x1b[2m[eink {width}x{height} sixel {tw}x{th} · no image? set VS Code terminal.integrated.enableImages or OHMYOLED_EINK_RENDER=png · PNG: {path}]\x1b[0m\n"
                 ));
-                let _ = std::io::stdout().write_all(buf.as_bytes());
-                let _ = std::io::stdout().flush();
+                write_stdout(&buf);
             }
             RenderMode::Png => {
                 let path = self.png_target().to_string();
@@ -232,13 +243,11 @@ impl EinkTerminalBackend {
                 buf.push_str(&format!(
                     "eink preview → {path}\n\x1b[2m{width}x{height} · open it in VS Code (it live-reloads on each refresh)\x1b[0m\n"
                 ));
-                let _ = std::io::stdout().write_all(buf.as_bytes());
-                let _ = std::io::stdout().flush();
+                write_stdout(&buf);
             }
             RenderMode::Glyphs => {
                 let s = render_glyphs(packed, stride, width, height);
-                let _ = std::io::stdout().write_all(s.as_bytes());
-                let _ = std::io::stdout().flush();
+                write_stdout(&s);
                 if let Some(path) = &self.png_path {
                     write_png(path, packed, stride, width, height);
                 }
@@ -248,11 +257,14 @@ impl EinkTerminalBackend {
         if !self.hinted {
             self.hinted = true;
             let emu = if self.emulate {
-                format!("; hardware emulation ON (~{} ms full-refresh flash)", self.refresh_ms)
+                format!(
+                    "; hardware emulation ON (~{} ms full-refresh flash)",
+                    self.refresh_ms
+                )
             } else {
                 String::new()
             };
-            log::info!(
+            tracing::info!(
                 "eink preview: {} mode; PNG refreshed to {}{}",
                 match self.mode {
                     RenderMode::Sixel => "sixel",
@@ -283,8 +295,7 @@ impl EinkBackend for EinkTerminalBackend {
     }
 
     fn clear(&mut self) {
-        let _ = std::io::stdout().write_all(b"\x1b[2J\x1b[H");
-        let _ = std::io::stdout().flush();
+        write_stdout("\x1b[2J\x1b[H");
     }
 }
 
@@ -369,7 +380,13 @@ fn encode_sixel(packed: &[u8], stride: usize, width: u32, height: u32, tw: u32, 
 
 /// Build the RLE Sixel run for one (band, color), selecting pixels whose ink
 /// value equals `select`. Returns `None` when the band has no such pixels.
-fn band_runs(tw: u32, th: u32, band: u32, select: bool, ink_at: &impl Fn(u32, u32) -> bool) -> Option<String> {
+fn band_runs(
+    tw: u32,
+    th: u32,
+    band: u32,
+    select: bool,
+    ink_at: &impl Fn(u32, u32) -> bool,
+) -> Option<String> {
     let mut s = String::new();
     let mut prev: Option<u8> = None;
     let mut count = 0u32;
@@ -462,7 +479,7 @@ fn write_png(path: &str, packed: &[u8], stride: usize, width: u32, height: u32) 
         }
     }
     if let Err(e) = img.save(path) {
-        log::warn!("eink: failed to write preview PNG to '{path}': {e}");
+        tracing::warn!("eink: failed to write preview PNG to '{path}': {e}");
     }
 }
 
@@ -590,10 +607,14 @@ fn render_glyphs(packed: &[u8], stride: usize, width: u32, height: u32) -> Strin
     let mut grid = vec![false; (dot_w * dot_h) as usize];
     for dy in 0..dot_h {
         let y0 = (dy as f32 * scale) as u32;
-        let y1 = (((dy + 1) as f32 * scale).ceil() as u32).min(height).max(y0 + 1);
+        let y1 = (((dy + 1) as f32 * scale).ceil() as u32)
+            .min(height)
+            .max(y0 + 1);
         for dx in 0..dot_w {
             let x0 = (dx as f32 * scale) as u32;
-            let x1 = (((dx + 1) as f32 * scale).ceil() as u32).min(width).max(x0 + 1);
+            let x1 = (((dx + 1) as f32 * scale).ceil() as u32)
+                .min(width)
+                .max(x0 + 1);
             grid[(dy * dot_w + dx) as usize] = dot_inked(packed, stride, x0, x1, y0, y1);
         }
     }
@@ -616,7 +637,9 @@ fn render_glyphs(packed: &[u8], stride: usize, width: u32, height: u32) -> Strin
         }
         buf.push('\n');
     }
-    buf.push_str("\x1b[2m[eink glyph mosaic · OHMYOLED_EINK_RENDER=sixel for a real image]\x1b[0m\n");
+    buf.push_str(
+        "\x1b[2m[eink glyph mosaic · OHMYOLED_EINK_RENDER=sixel for a real image]\x1b[0m\n",
+    );
     buf
 }
 
@@ -648,6 +671,9 @@ mod tests {
         // With no tty pixels reported, falls back to native-ish size.
         let (w, h) = sixel_target(800, 480);
         let ar = w as f32 / h as f32;
-        assert!((ar - 800.0 / 480.0).abs() < 0.05, "aspect preserved, got {ar}");
+        assert!(
+            (ar - 800.0 / 480.0).abs() < 0.05,
+            "aspect preserved, got {ar}"
+        );
     }
 }

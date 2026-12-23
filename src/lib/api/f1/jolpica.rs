@@ -124,8 +124,9 @@ struct DriverRaw {
 }
 
 fn normalize(next: RaceTableResponse, stand: StandingsResponse) -> F1Data {
-    let season = next.mrdata.race_table.season.clone();
-    let next_race = next.mrdata.race_table.races.into_iter().next().and_then(|r| {
+    let race_table = next.mrdata.race_table;
+    let season = race_table.season;
+    let next_race = race_table.races.into_iter().next().and_then(|r| {
         let dt_str = match &r.time {
             Some(t) if !t.is_empty() => format!("{}T{}", r.date, t.trim_end_matches('Z')),
             _ => format!("{}T00:00:00", r.date),

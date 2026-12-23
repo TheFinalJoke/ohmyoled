@@ -38,20 +38,11 @@ use std::time::Duration;
 
 const FONT_DIR: &str = "/usr/share/fonts";
 
-/// Countdown text from `start` relative to `now` — coarse, like the LED tile.
+/// Countdown text from `start` relative to `now` — coarse, like the LED
+/// tile. Delegates to [`crate::matrix::f1::format_countdown`] — identical
+/// output, one implementation.
 fn format_countdown(start: &DateTime<Local>, now: DateTime<Local>) -> String {
-    let secs = (*start - now).num_seconds();
-    if secs <= 0 {
-        return "LIVE".into();
-    }
-    let (days, hours, mins) = (secs / 86_400, (secs % 86_400) / 3_600, (secs % 3_600) / 60);
-    if days > 0 {
-        format!("{days}d {hours}h")
-    } else if hours > 0 {
-        format!("{hours}h {mins}m")
-    } else {
-        format!("{}m", mins.max(1))
-    }
+    crate::matrix::f1::format_countdown(start, now)
 }
 
 /// Font paths for the e-paper F1 renderer.
@@ -121,7 +112,6 @@ impl EinkF1Matrix {
         let wi = w as i32;
         let hi = h as i32;
         let m = margin(w);
-        let cx = wi / 2;
 
         let current_race = data.current_race(now);
         let right = match current_race {
@@ -142,7 +132,6 @@ impl EinkF1Matrix {
             draw_line(&mut img, m, standings_top, wi - m, standings_top, fg);
             self.draw_standings(&mut img, data, standings_top + m / 2, fg);
         }
-        let _ = cx;
         img
     }
 

@@ -8,11 +8,12 @@
 use super::geo::{lookup_ipinfo, GeoLocation};
 use super::icon_table::icon_for_nws_condition;
 use super::model::{
-    CurrentWeather, DailyForecast, DayForecast, HourlyForecast, Weather, WeatherApiSource,
+    epoch_to_local, CurrentWeather, DailyForecast, DayForecast, HourlyForecast, Weather,
+    WeatherApiSource,
 };
 use crate::api::error::ApiError;
 use crate::api::http::get_json;
-use chrono::{DateTime, Local, NaiveDate, TimeZone};
+use chrono::{DateTime, Local, NaiveDate};
 use serde::Deserialize;
 use std::sync::Arc;
 use sunrise::{Coordinates, SolarDay, SolarEvent};
@@ -233,13 +234,8 @@ fn normalize(
         .iter()
         .filter_map(|p| {
             let t = p.temperature?;
-            let st = p.start_time.as_deref()?;
-            let parsed = chrono::DateTime::parse_from_rfc3339(st).ok()?;
-            if parsed.with_timezone(&Local).date_naive() == today {
-                Some(t)
-            } else {
-                None
-            }
+            let local = parse_start_local(p.start_time.as_deref()?)?;
+            (local.date_naive() == today).then_some(t)
         })
         .collect::<Vec<_>>();
     today_temps.sort_unstable();
@@ -259,10 +255,9 @@ fn normalize(
         .iter()
         .take(12)
         .filter_map(|p| {
-            let start = p.start_time.as_deref()?;
-            let parsed = chrono::DateTime::parse_from_rfc3339(start).ok()?;
+            let time = parse_start_local(p.start_time.as_deref()?)?;
             Some(HourlyForecast {
-                time: parsed.with_timezone(&Local),
+                time,
                 temp: p.temperature.unwrap_or(0) as f32,
                 precipitation_chance: p.pop.value.unwrap_or(0),
             })
@@ -300,6 +295,14 @@ fn normalize(
     })
 }
 
+/// Parse an NWS `startTime` (RFC 3339) into the local timezone. Shared by
+/// every periods-scan below so date comparisons stay in one place.
+fn parse_start_local(s: &str) -> Option<DateTime<Local>> {
+    DateTime::parse_from_rfc3339(s)
+        .ok()
+        .map(|dt| dt.with_timezone(&Local))
+}
+
 /// NWS daily endpoint returns alternating day/night periods. We pair them
 /// by date, take the day's temperature as the high and the night's as the
 /// low, and skip "today" so the strip shows upcoming days only.
@@ -311,9 +314,8 @@ fn collect_daily(periods: &[ForecastPeriod]) -> Vec<DailyForecast> {
 
     for p in periods {
         let Some(start) = p.start_time.as_deref() else { continue };
-        let Ok(parsed) = chrono::DateTime::parse_from_rfc3339(start) else { continue };
-        let date = parsed.with_timezone(&Local).date_naive();
-        let entry = by_date.entry(date).or_default();
+        let Some(local) = parse_start_local(start) else { continue };
+        let entry = by_date.entry(local.date_naive()).or_default();
         if p.is_daytime {
             entry.0 = Some(p);
         } else {
@@ -366,15 +368,7 @@ fn sunrise_sunset_local(
             provider: "nws",
             msg: "no sunset on this date".into(),
         })?;
-    let sunrise = Local
-        .timestamp_opt(sunrise.timestamp(), 0)
-        .single()
-        .unwrap_or_else(Local::now);
-    let sunset = Local
-        .timestamp_opt(sunset.timestamp(), 0)
-        .single()
-        .unwrap_or_else(Local::now);
-    Ok((sunrise, sunset))
+    Ok((epoch_to_local(sunrise.timestamp()), epoch_to_local(sunset.timestamp())))
 }
 
 #[cfg(test)]

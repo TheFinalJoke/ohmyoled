@@ -119,7 +119,10 @@ fn race_phase_at(start: &DateTime<Local>, now: DateTime<Local>) -> RacePhase {
 }
 
 /// Compact countdown — `"3d 4h"` / `"4h 12m"` / `"45m"` / `"LIVE"`.
-fn format_countdown(start: &DateTime<Local>, now: DateTime<Local>) -> String {
+///
+/// `pub(crate)` so [`crate::matrix::eink::f1`] can reuse it verbatim — the
+/// e-paper tile wants the exact same coarse countdown text as the LED tile.
+pub(crate) fn format_countdown(start: &DateTime<Local>, now: DateTime<Local>) -> String {
     let secs = (*start - now).num_seconds();
     if secs <= 0 {
         return "LIVE".into();
@@ -290,21 +293,15 @@ impl F1Matrix {
         let text = self.header_text(data);
         let text_w = font.text_width(&text);
         let scroll_area = PANEL_W as i32 - badge_w;
-        if text_w > scroll_area {
-            let period = text_w + scroll_area;
-            if xpos < period {
-                let scroll_x = badge_w - xpos;
-                draw_text_in_window(
-                    img, font, scroll_x, bl, Color::WHITE, &text, badge_w, PANEL_W as i32,
-                );
-                draw_text_in_window(
-                    img, font, scroll_x + period, bl, Color::WHITE, &text, badge_w, PANEL_W as i32,
-                );
-            } else {
-                draw_text_in_window(
-                    img, font, badge_w, bl, Color::WHITE, &text, badge_w, PANEL_W as i32,
-                );
-            }
+        let period = text_w + scroll_area;
+        if text_w > scroll_area && xpos < period {
+            let scroll_x = badge_w - xpos;
+            draw_text_in_window(
+                img, font, scroll_x, bl, Color::WHITE, &text, badge_w, PANEL_W as i32,
+            );
+            draw_text_in_window(
+                img, font, scroll_x + period, bl, Color::WHITE, &text, badge_w, PANEL_W as i32,
+            );
         } else {
             draw_text_in_window(
                 img, font, badge_w, bl, Color::WHITE, &text, badge_w, PANEL_W as i32,

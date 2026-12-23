@@ -30,7 +30,10 @@ pub mod terminal;
 // The Pi backend only exists when the `hardware` feature is on AND we're
 // compiling for an ARM target — `rpi-led-matrix` is a target-conditional
 // dep in Cargo.toml, so referencing it on x86_64 would not compile.
-#[cfg(all(feature = "hardware", any(target_arch = "arm", target_arch = "aarch64")))]
+#[cfg(all(
+    feature = "hardware",
+    any(target_arch = "arm", target_arch = "aarch64")
+))]
 pub mod hardware;
 
 pub use backend::{Backend, MatrixMode};
@@ -52,10 +55,14 @@ impl Color {
         Self { r, g, b }
     }
     pub const BLACK: Color = Color { r: 0, g: 0, b: 0 };
-    pub const WHITE: Color = Color { r: 255, g: 255, b: 255 };
-    pub const RED: Color   = Color { r: 255, g: 0,   b: 0   };
-    pub const GREEN: Color = Color { r: 0,   g: 255, b: 0   };
-    pub const BLUE: Color  = Color { r: 0,   g: 0,   b: 255 };
+    pub const WHITE: Color = Color {
+        r: 255,
+        g: 255,
+        b: 255,
+    };
+    pub const RED: Color = Color { r: 255, g: 0, b: 0 };
+    pub const GREEN: Color = Color { r: 0, g: 255, b: 0 };
+    pub const BLUE: Color = Color { r: 0, g: 0, b: 255 };
 }
 
 /// The main matrix handle. Owns the active backend (terminal or hardware).
@@ -94,45 +101,79 @@ impl RGBMatrix {
     /// `Hardware` mode returns an error-fallback to `Test` if GPIO is unavailable.
     pub fn with_mode(options: MatrixOptions, mode: MatrixMode) -> Self {
         let (backend, actual_mode): (Box<dyn Backend>, MatrixMode) = match mode {
-            MatrixMode::Test => {
-                (Box::new(terminal::TerminalBackend::new()), MatrixMode::Test)
-            }
+            MatrixMode::Test => (Box::new(terminal::TerminalBackend::new()), MatrixMode::Test),
             MatrixMode::Hardware => {
-                #[cfg(all(feature = "hardware", any(target_arch = "arm", target_arch = "aarch64")))]
+                #[cfg(all(
+                    feature = "hardware",
+                    any(target_arch = "arm", target_arch = "aarch64")
+                ))]
                 {
-                    match hardware::HardwareBackend::init(options.clone()) {
-                        Ok(hw) => (Box::new(hw), MatrixMode::Hardware),
-                        Err(e) => {
-                            log::warn!("Hardware init failed ({e}), falling back to terminal mode");
-                            (Box::new(terminal::TerminalBackend::new()), MatrixMode::Test)
-                        }
-                    }
+                    Self::try_hardware(
+                        options.clone(),
+                        "Hardware init failed",
+                        "falling back to terminal mode",
+                    )
                 }
-                #[cfg(not(all(feature = "hardware", any(target_arch = "arm", target_arch = "aarch64"))))]
+                #[cfg(not(all(
+                    feature = "hardware",
+                    any(target_arch = "arm", target_arch = "aarch64")
+                )))]
                 {
-                    log::warn!("hardware backend unavailable on this target, using terminal mode");
+                    tracing::warn!(
+                        "hardware backend unavailable on this target, using terminal mode"
+                    );
                     (Box::new(terminal::TerminalBackend::new()), MatrixMode::Test)
                 }
             }
             MatrixMode::Auto => {
-                #[cfg(all(feature = "hardware", any(target_arch = "arm", target_arch = "aarch64")))]
+                #[cfg(all(
+                    feature = "hardware",
+                    any(target_arch = "arm", target_arch = "aarch64")
+                ))]
                 {
-                    match hardware::HardwareBackend::init(options.clone()) {
-                        Ok(hw) => (Box::new(hw), MatrixMode::Hardware),
-                        Err(e) => {
-                            log::warn!("Hardware unavailable ({e}), using terminal mode");
-                            (Box::new(terminal::TerminalBackend::new()), MatrixMode::Test)
-                        }
-                    }
+                    Self::try_hardware(
+                        options.clone(),
+                        "Hardware unavailable",
+                        "using terminal mode",
+                    )
                 }
-                #[cfg(not(all(feature = "hardware", any(target_arch = "arm", target_arch = "aarch64"))))]
+                #[cfg(not(all(
+                    feature = "hardware",
+                    any(target_arch = "arm", target_arch = "aarch64")
+                )))]
                 {
                     (Box::new(terminal::TerminalBackend::new()), MatrixMode::Test)
                 }
             }
         };
 
-        Self { backend, options, mode: actual_mode, last_frame: None }
+        Self {
+            backend,
+            options,
+            mode: actual_mode,
+            last_frame: None,
+        }
+    }
+
+    /// Try the hardware backend, falling back to terminal mode on failure.
+    /// `fail_prefix`/`fallback_msg` only affect the log wording — `Hardware`
+    /// and `Auto` phrase the same fallback slightly differently.
+    #[cfg(all(
+        feature = "hardware",
+        any(target_arch = "arm", target_arch = "aarch64")
+    ))]
+    fn try_hardware(
+        options: MatrixOptions,
+        fail_prefix: &str,
+        fallback_msg: &str,
+    ) -> (Box<dyn Backend>, MatrixMode) {
+        match hardware::HardwareBackend::init(options) {
+            Ok(hw) => (Box::new(hw), MatrixMode::Hardware),
+            Err(e) => {
+                tracing::warn!("{fail_prefix} ({e}), {fallback_msg}");
+                (Box::new(terminal::TerminalBackend::new()), MatrixMode::Test)
+            }
+        }
     }
 
     /// Push an image to the display.
@@ -144,7 +185,12 @@ impl RGBMatrix {
     pub fn set_image(&mut self, img: &image::RgbImage, offset_x: i32, offset_y: i32) {
         let (w, h) = (img.width(), img.height());
         if let Some((lw, lh, last, lx, ly)) = &self.last_frame {
-            if *lw == w && *lh == h && *lx == offset_x && *ly == offset_y && last.as_slice() == img.as_raw().as_slice() {
+            if *lw == w
+                && *lh == h
+                && *lx == offset_x
+                && *ly == offset_y
+                && last.as_slice() == img.as_raw().as_slice()
+            {
                 return; // identical frame — nothing to refresh
             }
         }
@@ -157,7 +203,14 @@ impl RGBMatrix {
     /// Returns `Err` if the byte length doesn't match `width * height * 3`.
     /// This is the fast path for Rust modules that build images natively — no
     /// PIL or other intermediate format needed.
-    pub fn set_image_bytes(&mut self, width: u32, height: u32, bytes: Vec<u8>, offset_x: i32, offset_y: i32) -> Result<(), String> {
+    pub fn set_image_bytes(
+        &mut self,
+        width: u32,
+        height: u32,
+        bytes: Vec<u8>,
+        offset_x: i32,
+        offset_y: i32,
+    ) -> Result<(), String> {
         let img = image::RgbImage::from_raw(width, height, bytes)
             .ok_or_else(|| format!("byte buffer wrong size for {width}x{height} RGB image"))?;
         self.backend.set_image(&img, offset_x, offset_y);

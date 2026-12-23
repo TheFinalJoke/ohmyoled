@@ -216,7 +216,7 @@ mod tests {
         EinkHassFonts { body: base.join("04B_03B_.TTF") }
     }
 
-    fn entity(mode: HassDisplayMode, with_history: bool) -> HassEntity {
+    fn entity(with_history: bool) -> HassEntity {
         let now = Utc::now();
         let history = if with_history {
             (0..12)
@@ -228,7 +228,6 @@ mod tests {
         } else {
             vec![]
         };
-        let _ = mode;
         HassEntity {
             state: "72.4".into(),
             unit: Some("F".into()),
@@ -249,7 +248,7 @@ mod tests {
     #[test]
     fn frame_has_dimensions_and_lit_pixels() {
         let r = EinkHassMatrix::with_fonts(repo_fonts(), disp(HassDisplayMode::Graph, None), (800, 480)).unwrap();
-        let img = r.frame(&entity(HassDisplayMode::Graph, true), 800, 480);
+        let img = r.frame(&entity(true), 800, 480);
         assert_eq!(img.dimensions(), (800, 480));
         let lit = img.pixels().filter(|p| p.0 != [0, 0, 0]).count();
         assert!(lit > 200, "expected a populated entity, got {lit} lit px");
@@ -259,15 +258,15 @@ mod tests {
     fn alarm_differs_from_nominal() {
         let nominal = EinkHassMatrix::with_fonts(repo_fonts(), disp(HassDisplayMode::State, None), (800, 480)).unwrap();
         let alarm = EinkHassMatrix::with_fonts(repo_fonts(), disp(HassDisplayMode::State, Some("72.4")), (800, 480)).unwrap();
-        let a = nominal.frame(&entity(HassDisplayMode::State, false), 800, 480);
-        let b = alarm.frame(&entity(HassDisplayMode::State, false), 800, 480);
+        let a = nominal.frame(&entity(false), 800, 480);
+        let b = alarm.frame(&entity(false), 800, 480);
         assert_ne!(a.into_raw(), b.into_raw(), "alarm badge should change the frame");
     }
 
     #[test]
     fn adapts_to_smaller_panel() {
         let r = EinkHassMatrix::with_fonts(repo_fonts(), disp(HassDisplayMode::State, None), (400, 300)).unwrap();
-        let img = r.frame(&entity(HassDisplayMode::State, false), 400, 300);
+        let img = r.frame(&entity(false), 400, 300);
         assert_eq!(img.dimensions(), (400, 300));
         assert!(img.pixels().any(|p| p.0 != [0, 0, 0]));
     }

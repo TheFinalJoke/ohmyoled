@@ -11,11 +11,11 @@
 use super::geo::{lookup_ipinfo, GeoLocation};
 use super::icon_table::icon_for_pirate_icon;
 use super::model::{
-    CurrentWeather, DailyForecast, DayForecast, HourlyForecast, Weather, WeatherApiSource,
+    epoch_to_local, CurrentWeather, DailyForecast, DayForecast, HourlyForecast, Weather,
+    WeatherApiSource,
 };
 use crate::api::error::ApiError;
 use crate::api::http::get_json;
-use chrono::{DateTime, Local, TimeZone};
 use serde::Deserialize;
 use std::sync::Arc;
 use tokio::sync::OnceCell;
@@ -223,10 +223,6 @@ fn normalize(raw: ForecastResponse, loc: &GeoLocation) -> Weather {
         hourly,
         daily,
     }
-}
-
-fn epoch_to_local(ts: i64) -> DateTime<Local> {
-    Local.timestamp_opt(ts, 0).single().unwrap_or_else(Local::now)
 }
 
 #[cfg(test)]

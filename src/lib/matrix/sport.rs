@@ -158,7 +158,7 @@ impl SportMatrix {
             Ok(logo) => {
                 self.logo_cache.insert(data.team_name.clone(), logo);
             }
-            Err(e) => log::warn!("sport: offseason logo fetch failed ({url}): {e}"),
+            Err(e) => tracing::warn!("sport: offseason logo fetch failed ({url}): {e}"),
         }
     }
 
@@ -175,7 +175,7 @@ impl SportMatrix {
             Ok(logo) => {
                 self.logo_cache.insert(side.name.clone(), logo);
             }
-            Err(e) => log::warn!("sport: logo fetch failed for {} ({url}): {e}", side.name),
+            Err(e) => tracing::warn!("sport: logo fetch failed for {} ({url}): {e}", side.name),
         }
     }
 }
@@ -470,16 +470,8 @@ fn middle_text_lines(ng: &NextGame) -> [String; 2] {
                 HomeOrAway::Home => (&ng.home, &ng.away),
                 HomeOrAway::Away => (&ng.away, &ng.home),
             };
-            let status_label = match ng.status {
-                GameStatus::InProgress => "Live",
-                GameStatus::Final => "Final",
-                _ => "",
-            };
-            let score = format!(
-                "{}-{}",
-                us.score.unwrap_or(0),
-                them.score.unwrap_or(0)
-            );
+            let status_label = if ng.status == GameStatus::InProgress { "Live" } else { "Final" };
+            let score = format!("{}-{}", us.score.unwrap_or(0), them.score.unwrap_or(0));
             [status_label.to_string(), score]
         }
         GameStatus::Postponed => ["Postp.".to_string(), String::new()],
@@ -547,7 +539,7 @@ async fn fetch_logo(url: &str) -> Result<RgbImage, String> {
     })
     .await
     {
-        log::debug!("sport: logo disk-cache hit for {url}");
+        tracing::debug!("sport: logo disk-cache hit for {url}");
         return Ok(img);
     }
 
@@ -571,7 +563,7 @@ async fn fetch_logo(url: &str) -> Result<RgbImage, String> {
                 .map_err(|e| e.to_string())
                 .and_then(|_| out.save(&path).map_err(|e| e.to_string()));
             if let Err(e) = saved {
-                log::debug!("sport: logo cache write failed ({}): {e}", path.display());
+                tracing::debug!("sport: logo cache write failed ({}): {e}", path.display());
             }
         }
         Ok(out)

@@ -81,7 +81,7 @@ fn render_setup(f: &mut Frame, app: &App, area: Rect) {
     y += 1;
 
     // Last row: format radio.
-    let last = super_setup_last(app);
+    let last = setup_last_idx(app);
     let fmt_line = Line::from(vec![
         Span::raw("Config format:    "),
         radio(app.format.ext() == "json", "json"),
@@ -95,7 +95,7 @@ fn render_setup(f: &mut Frame, app: &App, area: Rect) {
     }
 }
 
-fn super_setup_last(app: &App) -> usize {
+fn setup_last_idx(app: &App) -> usize {
     1 + app.target_form.visible_indices().len()
 }
 
@@ -103,7 +103,12 @@ fn radio(on: bool, label: &str) -> Span<'static> {
     let dot = if on { "(•) " } else { "( ) " };
     let s = format!("{dot}{label}");
     if on {
-        Span::styled(s, Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD))
+        Span::styled(
+            s,
+            Style::default()
+                .fg(Color::Cyan)
+                .add_modifier(Modifier::BOLD),
+        )
     } else {
         Span::raw(s)
     }
@@ -290,7 +295,11 @@ fn render_footer(f: &mut Frame, app: &App, area: Rect) {
 // --- shared field rendering -------------------------------------------------
 
 fn pane_block(title: &str, focused: bool) -> Block<'_> {
-    let color = if focused { Color::Cyan } else { Color::DarkGray };
+    let color = if focused {
+        Color::Cyan
+    } else {
+        Color::DarkGray
+    };
     Block::default()
         .borders(Borders::ALL)
         .border_style(Style::default().fg(color))
@@ -303,10 +312,7 @@ fn draw_row(f: &mut Frame, x: u16, y: u16, width: u16, selected: bool, line: Lin
     } else {
         Style::default()
     };
-    f.render_widget(
-        Paragraph::new(line).style(style),
-        Rect::new(x, y, width, 1),
-    );
+    f.render_widget(Paragraph::new(line).style(style), Rect::new(x, y, width, 1));
 }
 
 /// Render one `label  value` field row in a 1-high `area`, optionally placing
@@ -333,7 +339,7 @@ fn draw_field_row(f: &mut Frame, area: Rect, form: &Form, i: usize, selected: bo
 fn field_value_display(form: &Form, i: usize) -> String {
     match (&form.defs[i].kind, &form.values[i]) {
         (FieldKind::Bool { .. }, FieldValue::Bool(b)) => {
-            if *b { "[x] yes".to_string() } else { "[ ] no".to_string() }
+            if *b { "[x] yes" } else { "[ ] no" }.to_string()
         }
         (FieldKind::Enum { choices, .. }, FieldValue::Enum(sel)) => {
             let slug = choices.get(*sel).map(|(s, _)| *s).unwrap_or("?");
@@ -397,4 +403,3 @@ mod tests {
         assert!(text.contains("Preview"));
     }
 }
-

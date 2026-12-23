@@ -25,7 +25,7 @@ hardware = ["dep:rpi-led-matrix"]
 eink = ["dep:rppal", "dep:epd-waveshare", "dep:embedded-hal", "dep:embedded-hal-bus"]
 
 [dependencies]
-log = "0.4"
+tracing = "0.1"
 image = "0.25"
 ab_glyph = "0.2"
 # Used only by the e-ink terminal backend to query the real terminal size

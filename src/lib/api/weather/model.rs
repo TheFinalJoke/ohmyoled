@@ -4,9 +4,17 @@
 //! providers (OpenWeather and NWS) each map their raw responses into a
 //! [`Weather`] value, so the renderer doesn't care which API served it.
 
-use chrono::{DateTime, Local, NaiveDate};
+use chrono::{DateTime, Local, NaiveDate, TimeZone};
 use ohmyoled_matrix::Color;
 use serde::{Deserialize, Serialize};
+
+/// Convert a Unix timestamp (seconds) to local time. Every provider
+/// normalizes its epoch fields (sunrise/sunset/hourly/daily) through this
+/// one conversion so a malformed timestamp degrades to "now" instead of
+/// panicking.
+pub fn epoch_to_local(ts: i64) -> DateTime<Local> {
+    Local.timestamp_opt(ts, 0).single().unwrap_or_else(Local::now)
+}
 
 /// Which API produced this data.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

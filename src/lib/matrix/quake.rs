@@ -282,13 +282,17 @@ fn split_title(text: &str, max_px: i32, font: &Font) -> (String, String) {
     }
     // First word didn't fit — hard-truncate it so line 1 is non-empty.
     if line_1.is_empty() {
-        line_1 = truncate_with_ellipsis(words[0], max_px, font);
+        line_1 = truncate_hard(words[0], max_px, font);
         i = 1;
     }
     (line_1, words[i..].join(" "))
 }
 
-fn truncate_with_ellipsis(s: &str, max_px: i32, font: &Font) -> String {
+/// Truncate `s` to the widest prefix that fits `max_px`. Unlike the other
+/// renderers' `truncate_to_width`, no ellipsis is appended — the caller
+/// (`split_title`) only uses this for an unsplittable first word, and the
+/// marqueed line-2 remainder already signals there's more text.
+fn truncate_hard(s: &str, max_px: i32, font: &Font) -> String {
     let mut out = String::new();
     for ch in s.chars() {
         let mut candidate = out.clone();

@@ -114,7 +114,6 @@ impl EinkPiholeMatrix {
             format!("BLOCKED {}", compact(data.blocked_today)),
             format!("CLIENTS {}", data.unique_clients),
         ];
-        let stat_y = hi - m - (self.label.height() - self.label.ascent());
         stat_row(&mut img, &self.label, stat_y, fg, &stats);
 
         img

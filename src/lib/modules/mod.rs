@@ -105,7 +105,7 @@ where
                 // poll yet. Block this slot briefly so the tile doesn't
                 // silently skip its first cycle. Bounded so a dead API can't
                 // wedge the scheduler.
-                log::debug!(
+                tracing::debug!(
                     "[{id}] no cached value yet; waiting up to {:?} for first poll",
                     FIRST_POLL_WAIT
                 );
@@ -113,7 +113,7 @@ where
                     Ok(Ok(())) => rx.borrow_and_update().clone(),
                     Ok(Err(_)) => None, // sender dropped — shutdown
                     Err(_) => {
-                        log::warn!(
+                        tracing::warn!(
                             "[{id}] first poll didn't arrive within {:?}; skipping cycle",
                             FIRST_POLL_WAIT
                         );
@@ -126,11 +126,11 @@ where
             let started = std::time::Instant::now();
             match collector.poll().await {
                 Ok(data) => {
-                    log::debug!("[{id}] inline poll ok in {} ms", started.elapsed().as_millis());
+                    tracing::debug!("[{id}] inline poll ok in {} ms", started.elapsed().as_millis());
                     Some(Arc::new(data))
                 }
                 Err(e) => {
-                    log::warn!("[{id}] inline poll failed: {e}; using last-good");
+                    tracing::warn!("[{id}] inline poll failed: {e}; using last-good");
                     None
                 }
             }
@@ -204,29 +204,29 @@ async fn background_poll<C>(
     C: Collector + 'static,
     C::Output: Send + Sync + 'static,
 {
-    log::debug!("[{id}] background poll task started (ttl={:?})", ttl);
+    tracing::debug!("[{id}] background poll task started (ttl={:?})", ttl);
     loop {
         if tx.is_closed() {
-            log::debug!("[{id}] watch receivers dropped; stopping poll task");
+            tracing::debug!("[{id}] watch receivers dropped; stopping poll task");
             return;
         }
         // Pause polling while the daemon is asleep — no API calls until wake.
         if crate::modules::sleep::is_sleeping() {
-            log::debug!("[{id}] asleep; pausing polls until wake");
+            tracing::debug!("[{id}] asleep; pausing polls until wake");
             crate::modules::sleep::wait_until_awake().await;
             continue;
         }
         let started = std::time::Instant::now();
         match collector.poll().await {
             Ok(data) => {
-                log::debug!(
+                tracing::debug!(
                     "[{id}] poll ok in {} ms",
                     started.elapsed().as_millis()
                 );
                 let _ = tx.send(Some(Arc::new(data)));
             }
             Err(e) => {
-                log::warn!("[{id}] poll failed: {e}; keeping previous cached value");
+                tracing::warn!("[{id}] poll failed: {e}; keeping previous cached value");
             }
         }
         tokio::time::sleep(ttl).await;
@@ -256,19 +256,15 @@ where
 
     async fn render_cached(&mut self, matrix: &mut RGBMatrix) -> Result<(), ModuleError> {
         let id = self.id;
-        match acquire_snapshot(id, &mut self.source, &mut self.last_good).await {
-            Some(data) => {
-                let started = std::time::Instant::now();
-                log::debug!("[{id}] render begin");
-                let r = self.renderer.render(matrix, data.as_ref()).await.map_err(Into::into);
-                log::debug!("[{id}] render done in {} ms", started.elapsed().as_millis());
-                r
-            }
-            None => {
-                log::warn!("[{id}] no data yet; skipping render");
-                Ok(())
-            }
-        }
+        let Some(data) = acquire_snapshot(id, &mut self.source, &mut self.last_good).await else {
+            tracing::warn!("[{id}] no data yet; skipping render");
+            return Ok(());
+        };
+        let started = std::time::Instant::now();
+        tracing::debug!("[{id}] render begin");
+        let result = self.renderer.render(matrix, data.as_ref()).await.map_err(Into::into);
+        tracing::debug!("[{id}] render done in {} ms", started.elapsed().as_millis());
+        result
     }
 }
 

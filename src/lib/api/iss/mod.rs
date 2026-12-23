@@ -60,6 +60,25 @@ impl Collector for IssCollector {
     }
 }
 
+/// Validate a user-supplied `(lat, lon)` pair against the standard
+/// geographic ranges, tagging the error with `provider` so it's clear which
+/// section's config was bad. Shared by every provider that takes a
+/// user location (`iss`'s wheretheiss, `flights`'s opensky) — same bounds,
+/// same message shape, just a different provider tag.
+pub fn validate_lat_lon(provider: &str, lat: f64, lon: f64) -> Result<(), ApiError> {
+    if !(-90.0..=90.0).contains(&lat) {
+        return Err(ApiError::Config(format!(
+            "{provider}: user_lat {lat} outside [-90, 90]"
+        )));
+    }
+    if !(-180.0..=180.0).contains(&lon) {
+        return Err(ApiError::Config(format!(
+            "{provider}: user_lon {lon} outside [-180, 180]"
+        )));
+    }
+    Ok(())
+}
+
 /// Great-circle distance between two `(lat, lon)` points in km, mean Earth
 /// radius. The classic Haversine — 10 lines of math, no geo crate.
 pub fn haversine_km(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {

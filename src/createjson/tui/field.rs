@@ -37,7 +37,10 @@ pub enum FieldKind {
     /// narrow on deserialize.
     Float { default: f64, min: f64, max: f64 },
     /// Single-select over `choices`; the JSON value is the chosen slug.
-    Enum { default: &'static str, choices: Choices },
+    Enum {
+        default: &'static str,
+        choices: Choices,
+    },
     /// Three 0..=255 integers typed as `r g b` (any of space/comma/slash/semi
     /// separators), emitted as a `[r,g,b]` JSON array.
     Rgb { default: (i64, i64, i64) },
@@ -118,16 +121,14 @@ impl FieldValue {
         match kind {
             FieldKind::Text { default }
             | FieldKind::OptionalText { default }
-            | FieldKind::StringList { default } => FieldValue::Input(Input::new(default.to_string())),
-            FieldKind::Number { default, .. } => {
+            | FieldKind::StringList { default } => {
                 FieldValue::Input(Input::new(default.to_string()))
             }
+            FieldKind::Number { default, .. } => FieldValue::Input(Input::new(default.to_string())),
             FieldKind::OptionalNumber { .. } | FieldKind::CacheTtl => {
                 FieldValue::Input(Input::new(String::new()))
             }
-            FieldKind::Float { default, .. } => {
-                FieldValue::Input(Input::new(format_f64(*default)))
-            }
+            FieldKind::Float { default, .. } => FieldValue::Input(Input::new(format_f64(*default))),
             FieldKind::Rgb { default } => FieldValue::Input(Input::new(format!(
                 "{} {} {}",
                 default.0, default.1, default.2
@@ -171,8 +172,7 @@ impl FieldValue {
 /// Format an `f64` without scientific notation or a dangling `.0`-only when it's
 /// integral, matching how a person would have typed it.
 fn format_f64(v: f64) -> String {
-    let s = format!("{v}");
-    s
+    format!("{v}")
 }
 
 /// An ordered list of field defs + their live values.
@@ -187,7 +187,10 @@ pub struct Form {
 impl Form {
     /// Build a fresh form from a schema, each field at its default.
     pub fn from_defs(defs: Vec<FieldDef>, inserts_run: bool) -> Self {
-        let values = defs.iter().map(|d| FieldValue::default_for(&d.kind)).collect();
+        let values = defs
+            .iter()
+            .map(|d| FieldValue::default_for(&d.kind))
+            .collect();
         Self {
             defs,
             values,
@@ -232,7 +235,10 @@ impl Form {
         if let Some(i) = self.index_of(id) {
             if let FieldValue::ValueEnum { .. } = self.values[i] {
                 let sel = selected.min(options.len().saturating_sub(1));
-                self.values[i] = FieldValue::ValueEnum { options, selected: sel };
+                self.values[i] = FieldValue::ValueEnum {
+                    options,
+                    selected: sel,
+                };
             }
         }
     }
@@ -277,23 +283,23 @@ impl Form {
                     if s.is_empty() {
                         fail!((id, format!("{} is required", def.label)));
                     } else {
-                        map.insert(def.id.to_string(), json!(s));
+                        map.insert(id, json!(s));
                     }
                 }
                 FieldKind::OptionalText { .. } => {
                     let s = val.text().trim();
                     if s.is_empty() {
-                        map.insert(def.id.to_string(), Value::Null);
+                        map.insert(id, Value::Null);
                     } else {
-                        map.insert(def.id.to_string(), json!(s));
+                        map.insert(id, json!(s));
                     }
                 }
                 FieldKind::Bool { .. } => {
-                    map.insert(def.id.to_string(), json!(val.as_bool()));
+                    map.insert(id, json!(val.as_bool()));
                 }
                 FieldKind::Number { min, max, .. } => match val.text().trim().parse::<i64>() {
                     Ok(n) if (*min..=*max).contains(&n) => {
-                        map.insert(def.id.to_string(), json!(n));
+                        map.insert(id, json!(n));
                     }
                     Ok(_) => fail!((id, format!("{} must be in [{min}, {max}]", def.label))),
                     Err(_) => fail!((id, format!("{} must be a whole number", def.label))),
@@ -301,23 +307,25 @@ impl Form {
                 FieldKind::OptionalNumber { min, max } => {
                     let s = val.text().trim();
                     if s.is_empty() {
-                        map.insert(def.id.to_string(), Value::Null);
+                        map.insert(id, Value::Null);
                     } else {
                         match s.parse::<i64>() {
                             Ok(n) if (*min..=*max).contains(&n) => {
-                                map.insert(def.id.to_string(), json!(n));
+                                map.insert(id, json!(n));
                             }
                             Ok(_) => {
                                 fail!((id, format!("{} must be in [{min}, {max}]", def.label)))
                             }
-                            Err(_) => errs
-                                .push((id, format!("{} must be blank or a whole number", def.label))),
+                            Err(_) => errs.push((
+                                id,
+                                format!("{} must be blank or a whole number", def.label),
+                            )),
                         }
                     }
                 }
                 FieldKind::Float { min, max, .. } => match val.text().trim().parse::<f64>() {
                     Ok(n) if (*min..=*max).contains(&n) => {
-                        map.insert(def.id.to_string(), json!(n));
+                        map.insert(id, json!(n));
                     }
                     Ok(_) => fail!((id, format!("{} must be in [{min}, {max}]", def.label))),
                     Err(_) => fail!((id, format!("{} must be a number", def.label))),
@@ -328,16 +336,13 @@ impl Form {
                         _ => 0,
                     };
                     let slug = choices.get(idx).map(|(s, _)| *s).unwrap_or("");
-                    map.insert(def.id.to_string(), json!(slug));
+                    map.insert(id, json!(slug));
                 }
                 FieldKind::Rgb { .. } => match parse_rgb(val.text()) {
                     Some([r, g, b]) => {
-                        map.insert(def.id.to_string(), json!([r, g, b]));
+                        map.insert(id, json!([r, g, b]));
                     }
-                    None => fail!((
-                        id,
-                        format!("{} needs three values in 0..=255", def.label),
-                    )),
+                    None => fail!((id, format!("{} needs three values in 0..=255", def.label),)),
                 },
                 FieldKind::StringList { .. } => {
                     let list: Vec<Value> = val
@@ -347,20 +352,21 @@ impl Form {
                         .filter(|s| !s.is_empty())
                         .map(|s| json!(s))
                         .collect();
-                    map.insert(def.id.to_string(), Value::Array(list));
+                    map.insert(id, Value::Array(list));
                 }
                 FieldKind::CacheTtl => {
                     let s = val.text().trim();
                     if s.is_empty() {
-                        map.insert(def.id.to_string(), Value::Null);
+                        map.insert(id, Value::Null);
                     } else {
                         match s.parse::<u64>() {
                             Ok(n) => {
-                                map.insert(def.id.to_string(), json!(n));
+                                map.insert(id, json!(n));
                             }
                             Err(_) => fail!((
                                 id,
-                                "cache_ttl_secs must be blank or a non-negative integer".to_string(),
+                                "cache_ttl_secs must be blank or a non-negative integer"
+                                    .to_string(),
                             )),
                         }
                     }
@@ -368,7 +374,7 @@ impl Form {
                 FieldKind::ValueEnum => match val {
                     FieldValue::ValueEnum { options, selected } => match options.get(*selected) {
                         Some((_, v)) => {
-                            map.insert(def.id.to_string(), v.clone());
+                            map.insert(id, v.clone());
                         }
                         None => fail!((id, format!("{} — nothing to choose", def.label))),
                     },
@@ -411,15 +417,13 @@ impl Form {
                 }
                 FieldKind::Rgb { .. } => {
                     if let Some(arr) = v.as_array() {
-                        let parts: Vec<String> =
-                            arr.iter().map(json_scalar_to_string).collect();
+                        let parts: Vec<String> = arr.iter().map(json_scalar_to_string).collect();
                         self.values[i] = FieldValue::Input(Input::new(parts.join(" ")));
                     }
                 }
                 FieldKind::StringList { .. } => {
                     if let Some(arr) = v.as_array() {
-                        let parts: Vec<String> =
-                            arr.iter().map(json_scalar_to_string).collect();
+                        let parts: Vec<String> = arr.iter().map(json_scalar_to_string).collect();
                         self.values[i] = FieldValue::Input(Input::new(parts.join(", ")));
                     }
                 }

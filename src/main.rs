@@ -3,11 +3,20 @@ mod createjson;
 mod filelib;
 mod logger;
 mod preview;
-extern crate log;
 use clap::{Arg, ArgAction, Command};
-use oledlib::modules::{registry, scheduler, sleep};
 use ohmyoled_matrix::{EinkDisplay, EinkMode, MatrixMode, MatrixOptions, RGBMatrix};
+use oledlib::error::{log_and_exit, OhMyOledError};
+use oledlib::modules::{registry, scheduler, sleep};
+use oledlib::OhMyOledResult;
+use std::error::Error;
 use std::io::IsTerminal;
+
+const CONFIG_CANDIDATES: &[&str] = &[
+    "/etc/ohmyoled/ohmyoled.json",
+    "/etc/ohmyoled/ohmyoled.yaml",
+    "/etc/ohmyoled/ohmyoled.yml",
+    "/etc/ohmyoled/ohmyoled.toml",
+];
 
 fn parse_config_file(file: &str) -> serde_json::Value {
     config_io::load(file).unwrap_or_else(|e| {
@@ -42,7 +51,10 @@ fn swap_extension(path: &str, ext: &str) -> String {
 /// when the format-adjusted path differs, so there's no stale duplicate.
 fn finalize_wizard_config(
     target_path: &str,
-    result: (serde_json::Value, Option<createjson::tui::app::ConfigFormat>),
+    result: (
+        serde_json::Value,
+        Option<createjson::tui::app::ConfigFormat>,
+    ),
 ) -> bool {
     let (value, fmt) = result;
     if value
@@ -68,19 +80,32 @@ fn finalize_wizard_config(
 /// Resolve the default config path, preferring an existing file across
 /// known formats so the user can keep their config in their format of choice
 /// without passing `-f` every time.
-fn default_config_path() -> String {
-    const CANDIDATES: &[&str] = &[
-        "/etc/ohmyoled/ohmyoled.json",
-        "/etc/ohmyoled/ohmyoled.yaml",
-        "/etc/ohmyoled/ohmyoled.yml",
-        "/etc/ohmyoled/ohmyoled.toml",
-    ];
-    for c in CANDIDATES {
+fn default_config_path() -> OhMyOledResult<String> {
+    for c in CONFIG_CANDIDATES {
         if filelib::check_if_exists(c) {
-            return c.to_string();
+            return Ok(c.to_string());
         }
     }
-    CANDIDATES[0].to_string()
+    Err(OhMyOledError::FileFailure("File Not Found".to_string()))
+}
+
+/// Deserialize a top-level config section via `serde_path_to_error` (so a bad
+/// value reports the JSON path that broke, e.g. `stock[2].api: unknown
+/// variant 'coingecko'`), exiting with `code` and a labeled message on
+/// failure.
+fn deserialize_section_or_exit<T: serde::de::DeserializeOwned>(
+    configuration: serde_json::Value,
+    label: &str,
+    code: i32,
+) -> T {
+    serde_path_to_error::deserialize(configuration).unwrap_or_else(|e| {
+        println!(
+            "Failed to deserialize {label} at {}: {}",
+            e.path(),
+            e.inner()
+        );
+        std::process::exit(code);
+    })
 }
 
 fn ensure_config_dir(path: &str) {
@@ -147,8 +172,14 @@ extern "C" fn signal_handler(sig: std::os::raw::c_int) {
 
 fn install_signal_handlers() {
     unsafe {
-        libc::signal(libc::SIGINT, signal_handler as *const () as libc::sighandler_t);
-        libc::signal(libc::SIGTERM, signal_handler as *const () as libc::sighandler_t);
+        libc::signal(
+            libc::SIGINT,
+            signal_handler as *const () as libc::sighandler_t,
+        );
+        libc::signal(
+            libc::SIGTERM,
+            signal_handler as *const () as libc::sighandler_t,
+        );
     }
 }
 
@@ -179,7 +210,7 @@ struct SleepTopConfig {
 }
 
 #[tokio::main]
-async fn main() {
+async fn main() -> Result<(), Box<dyn Error>> {
     let cmd = Command::new("ohmyoled").version(env!("CARGO_PKG_VERSION"));
     let args_vec = vec![
         Arg::new("create_config")
@@ -222,7 +253,7 @@ async fn main() {
     let verbosity = matches.get_count("verbose");
     let log_file = matches.get_one::<String>("log_file").map(String::as_str);
     logger::init(verbosity, log_file);
-    log::info!("ohmyoled v{} starting", env!("CARGO_PKG_VERSION"));
+    tracing::info!("ohmyoled v{} starting", env!("CARGO_PKG_VERSION"));
 
     // For -c/--dev, write to the path passed via -f if given; otherwise default JSON.
     let target_path = matches
@@ -243,17 +274,17 @@ async fn main() {
             let sub = if sub.is_empty() { "weather" } else { sub };
             let display = EinkDisplay::new(ohmyoled_matrix::EinkOptions::default());
             if let Err(e) = preview::run_eink(sub, display).await {
-                eprintln!("preview: {e}");
+                tracing::info!("preview: {e}");
                 std::process::exit(2);
             }
-            return;
+            return Ok(());
         }
         let matrix = build_matrix(&createjson::MatrixOptions::default(), dev);
         if let Err(e) = preview::run(name, matrix).await {
-            eprintln!("preview: {e}");
+            tracing::info!("preview: {e}");
             std::process::exit(2);
         }
-        return;
+        return Ok(());
     }
 
     if matches.get_flag("dev_mode") {
@@ -265,7 +296,7 @@ async fn main() {
         ensure_config_dir(&target_path);
         config_io::write(&target_path, &main_json).expect("write failed");
         println!("Wrote dev config to {target_path}");
-        return;
+        return Ok(());
     }
 
     // Non-interactive starter config — for users who downloaded a release
@@ -273,21 +304,21 @@ async fn main() {
     // interactive `-c` flow.
     if let Some(init_path) = matches.get_one::<String>("init_config") {
         if filelib::check_if_exists(init_path) {
-            eprintln!("init-config: refusing to overwrite existing file at {init_path}");
+            tracing::info!("init-config: refusing to overwrite existing file at {init_path}");
             std::process::exit(1);
         }
         let main_json = createjson::default_config();
         ensure_config_dir(init_path);
         config_io::write(init_path, &main_json).expect("write failed");
         println!("Wrote starter config to {init_path}");
-        return;
+        return Ok(());
     }
 
     if matches.get_flag("create_config") {
         // The builder is now a full-screen TUI, so it needs a real terminal.
         // Non-interactive / piped environments should use `--init-config`.
         if !(std::io::stdin().is_terminal() && std::io::stdout().is_terminal()) {
-            eprintln!(
+            tracing::info!(
                 "`-c` opens an interactive terminal UI and needs a TTY.\n\
                  For non-interactive setups, write a starter config with \
                  `--init-config <path>` and edit it by hand."
@@ -310,47 +341,30 @@ async fn main() {
             &target_path,
             createjson::create_json(false, existing, initial_fmt),
         );
-        return;
+        return Ok(());
     }
 
-    let configuration: serde_json::Value = if let Some(json_file) = matches.get_one::<String>("json_file") {
-        log::info!("loading config from {json_file}");
-        parse_config_file(json_file)
-    } else {
-        let path = default_config_path();
-        log::info!("loading default config from {path}");
-        parse_config_file(&path)
-    };
+    let configuration: serde_json::Value =
+        if let Some(json_file) = matches.get_one::<String>("json_file") {
+            tracing::info!("loading config from {json_file}");
+            parse_config_file(json_file)
+        } else {
+            let path = default_config_path()?;
+            tracing::info!("loading default config from {path}");
+            parse_config_file(&path)
+        };
 
-    // `serde_path_to_error` wraps the deserialize so failures report
-    // the JSON path that broke (e.g. `stock[2].api: unknown variant
-    // 'coingecko'`). The path is what makes the error actionable;
-    // without it the user has to bisect the config to find the bad
-    // section. Cost is one tiny dep, well worth it.
-    let parsed: ParsedConfig =
-        serde_path_to_error::deserialize(configuration.clone()).unwrap_or_else(|e| {
-            println!("Failed to deserialize config at {}: {}", e.path(), e.inner());
-            std::process::exit(33);
-        });
-    let eink_top: EinkTopConfig = serde_path_to_error::deserialize(configuration.clone())
-        .unwrap_or_else(|e| {
-            println!("Failed to deserialize eink config at {}: {}", e.path(), e.inner());
-            std::process::exit(35);
-        });
-    let sleep_top: SleepTopConfig = serde_path_to_error::deserialize(configuration.clone())
-        .unwrap_or_else(|e| {
-            println!("Failed to deserialize sleep config at {}: {}", e.path(), e.inner());
-            std::process::exit(36);
-        });
-    let registry_cfg: registry::RegistryConfig = serde_path_to_error::deserialize(configuration)
-        .unwrap_or_else(|e| {
-            println!(
-                "Failed to deserialize registry config at {}: {}",
-                e.path(),
-                e.inner()
-            );
-            std::process::exit(34);
-        });
+    // `serde_path_to_error` reports the JSON path that broke (e.g.
+    // `stock[2].api: unknown variant 'coingecko'`), so the user doesn't have
+    // to bisect the config to find the bad section. Cost is one tiny dep,
+    // well worth it.
+    let parsed: ParsedConfig = deserialize_section_or_exit(configuration.clone(), "config", 33);
+    let eink_top: EinkTopConfig =
+        deserialize_section_or_exit(configuration.clone(), "eink config", 35);
+    let sleep_top: SleepTopConfig =
+        deserialize_section_or_exit(configuration.clone(), "sleep config", 36);
+    let registry_cfg: registry::RegistryConfig =
+        deserialize_section_or_exit(configuration, "registry config", 34);
     let dev = std::env::var("DEV").is_ok();
     install_signal_handlers();
 
@@ -369,7 +383,7 @@ async fn main() {
 
     // ── e-paper side (opt-in) ───────────────────────────────────────────
     let eink = if eink_enabled {
-        log::info!(
+        tracing::info!(
             "eink display enabled (model={}, threshold={})",
             eink_top.eink.model,
             eink_top.eink.threshold
@@ -377,7 +391,7 @@ async fn main() {
         let display = build_eink_display(&eink_top.eink, dev);
         let dims = (display.width(), display.height());
         let modules = registry::build_eink(&eink_top.eink.modules, dims).await;
-        log::info!("eink registry built: {} module(s) active", modules.len());
+        tracing::info!("eink registry built: {} module(s) active", modules.len());
         Some((display, modules))
     } else {
         None
@@ -385,14 +399,14 @@ async fn main() {
 
     // ── LED side (default) ──────────────────────────────────────────────
     let led_modules = registry::build(&registry_cfg).await;
-    log::info!("LED registry built: {} module(s) active", led_modules.len());
+    tracing::info!("LED registry built: {} module(s) active", led_modules.len());
     // Drive the LED panel when it has work, or when eink isn't taking over (so
     // a bare config still behaves as before). When eink is the only thing with
     // tiles, skip the LED path so we don't spin an idle loop — and, in dev
     // mode, so it doesn't clobber the eink terminal output.
     let run_led = !led_modules.is_empty() || !eink_enabled;
     let matrix = if run_led {
-        log::debug!(
+        tracing::debug!(
             "matrix configured: chain={} parallel={} brightness={} slowdown={} mapping={}",
             parsed.matrix_options.chain_length,
             parsed.matrix_options.parallel,
@@ -411,13 +425,13 @@ async fn main() {
     // mangling the preview — on real hardware they drive separate panels.
     if let (Some((display, _)), Some(m)) = (eink.as_ref(), matrix.as_ref()) {
         if display.mode == EinkMode::Terminal && m.mode == MatrixMode::Test {
-            log::warn!(
+            tracing::warn!(
                 "both LED matrix (test) and e-paper (terminal) are active and share this terminal — \
                  their output will interleave. On hardware they drive separate panels; to preview \
                  just one, disable the other (eink.enabled / remove LED tiles)."
             );
         } else {
-            log::info!("driving LED matrix and e-paper display concurrently");
+            tracing::info!("driving LED matrix and e-paper display concurrently");
         }
     }
 
@@ -426,32 +440,35 @@ async fn main() {
         // Both panels: run the two schedulers concurrently and exit if either
         // returns (both normally loop forever).
         (Some((display, emods)), Some(m)) => {
-            let (er, lr) =
-                tokio::join!(scheduler::run_eink(display, emods), scheduler::run(m, led_modules));
+            let (er, lr) = tokio::join!(
+                scheduler::run_eink(display, emods),
+                scheduler::run(m, led_modules)
+            );
             if let Err(e) = er {
-                eprintln!("eink scheduler: {e}");
+                tracing::error!("eink scheduler: {e}");
             }
             if let Err(e) = lr {
-                eprintln!("scheduler: {e}");
+                tracing::error!("scheduler: {e}");
             }
-            unsafe { libc::_exit(1) };
+            log_and_exit().exit_code(1).call();
         }
         // e-paper only.
         (Some((display, emods)), None) => {
             if let Err(e) = scheduler::run_eink(display, emods).await {
-                eprintln!("eink scheduler: {e}");
-                unsafe { libc::_exit(1) };
+                tracing::info!("eink scheduler: {e}");
+                log_and_exit().oh_error(&e).exit_code(1).call();
             }
         }
         // LED only (the default path).
         (None, Some(m)) => {
             if let Err(e) = scheduler::run(m, led_modules).await {
-                eprintln!("scheduler: {e}");
-                unsafe { libc::_exit(1) };
+                tracing::info!("scheduler: {e}");
+                log_and_exit().oh_error(&e).exit_code(1).call();
             }
         }
         // eink disabled forces run_led=true, so this is unreachable; handle it
         // defensively rather than panicking.
-        (None, None) => log::warn!("no display active; nothing to run"),
+        (None, None) => tracing::warn!("no display active; nothing to run"),
     }
+    Ok(())
 }

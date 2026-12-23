@@ -9,8 +9,7 @@
 
 use super::field::{FieldDef, FieldKind, Form};
 use crate::createjson::{
-    aurora, f1, flights, golf, hass, iss, launch, pihole, quake, sleep, sport, stock, time,
-    weather,
+    aurora, f1, flights, golf, hass, iss, launch, pihole, quake, sleep, sport, stock, time, weather,
 };
 use serde_json::{json, Map, Value};
 
@@ -55,18 +54,11 @@ pub fn title(kind: &str) -> &'static str {
 pub fn config_key(kind: &str) -> &'static str {
     match kind {
         "sport" | "golf" | "f1" => "sport",
-        "time" => "time",
-        "weather" => "weather",
-        "stock" => "stock",
-        "iss" => "iss",
-        "quake" => "quake",
-        "aurora" => "aurora",
-        "flights" => "flights",
-        "launch" => "launch",
-        "hass" => "hass",
-        "pihole" => "pihole",
-        "sleep" => "sleep",
-        _ => "",
+        _ => TILE_KINDS
+            .iter()
+            .find(|(k, _)| *k == kind)
+            .map(|(k, _)| *k)
+            .unwrap_or(""),
     }
 }
 
@@ -292,8 +284,8 @@ pub fn matrix_default_form() -> Form {
 /// so the shape tracks the struct.
 pub fn matrix_to_value(form: &Form) -> Result<Value, Vec<(String, String)>> {
     let v = form.to_value()?;
-    let opts: crate::createjson::MatrixOptions =
-        serde_json::from_value(v).map_err(|e| vec![("matrix_options".to_string(), e.to_string())])?;
+    let opts: crate::createjson::MatrixOptions = serde_json::from_value(v)
+        .map_err(|e| vec![("matrix_options".to_string(), e.to_string())])?;
     Ok(serde_json::to_value(opts).expect("MatrixOptions serializes"))
 }
 

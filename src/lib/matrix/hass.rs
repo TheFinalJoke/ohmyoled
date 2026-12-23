@@ -42,6 +42,7 @@
 //! HASS REST API. 30 s refresh.
 
 use crate::api::hass::{HassEntity, HassSample};
+use crate::matrix::cells::truncate_to_width;
 use crate::matrix::error::RenderError;
 use crate::matrix::renderer::Renderer;
 use async_trait::async_trait;
@@ -169,14 +170,11 @@ impl HassMatrix {
         // Graph/Historical require a numeric series; fall back to
         // single-value State when the entity isn't numeric or has no
         // history yet (e.g., REST collector hasn't fetched it).
-        let mode = match self.display.mode {
-            HassDisplayMode::State => HassDisplayMode::State,
-            HassDisplayMode::Graph | HassDisplayMode::Historical
-                if !data.is_numeric() || data.history.is_empty() =>
-            {
-                HassDisplayMode::State
-            }
-            other => other,
+        let needs_series = self.display.mode != HassDisplayMode::State;
+        let mode = if needs_series && (!data.is_numeric() || data.history.is_empty()) {
+            HassDisplayMode::State
+        } else {
+            self.display.mode
         };
         match mode {
             HassDisplayMode::State => self.frame_state(data),
@@ -323,15 +321,7 @@ fn format_state(data: &HassEntity) -> String {
 /// state changes use "since Nm ago" because the *event* is what's
 /// interesting. Time units roll over at sensible thresholds.
 fn footer_for_age(age_secs: u32, is_numeric: bool) -> String {
-    let pretty_age = if age_secs < 60 {
-        format!("{age_secs}s")
-    } else if age_secs < 3_600 {
-        format!("{}m", age_secs / 60)
-    } else if age_secs < 86_400 {
-        format!("{}h", age_secs / 3_600)
-    } else {
-        format!("{}d", age_secs / 86_400)
-    };
+    let pretty_age = compact_age(age_secs);
     if is_numeric {
         format!("updated {pretty_age} ago")
     } else {
@@ -497,29 +487,6 @@ fn draw_degree_mark(img: &mut RgbImage, x: i32, line_top: i32, color: Color) {
             }
         }
     }
-}
-
-/// Truncate `s` to a prefix that fits `max_px` plus an ellipsis. If it
-/// already fits, return it unchanged.
-fn truncate_to_width(s: &str, max_px: i32, font: &Font) -> String {
-    if font.text_width(s) <= max_px {
-        return s.to_string();
-    }
-    // ASCII "..." — the pixel font has no glyph for U+2026, which would render
-    // as a .notdef circle.
-    let ellipsis = "...";
-    let ellipsis_w = font.text_width(ellipsis);
-    let mut out = String::new();
-    for ch in s.chars() {
-        let mut probe = out.clone();
-        probe.push(ch);
-        if font.text_width(&probe) + ellipsis_w > max_px {
-            break;
-        }
-        out = probe;
-    }
-    out.push_str(ellipsis);
-    out
 }
 
 #[cfg(test)]

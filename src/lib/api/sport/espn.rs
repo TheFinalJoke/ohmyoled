@@ -110,7 +110,7 @@ impl EspnProvider {
 
         let team_detail = team_res?;
         let standings = standings_res.unwrap_or_else(|e| {
-            log::warn!("espn: standings fetch failed, continuing without: {e}");
+            tracing::warn!("espn: standings fetch failed, continuing without: {e}");
             StandingsResponse { children: vec![] }
         });
 
@@ -225,8 +225,6 @@ struct StatusInner {
     state: String,
     #[serde(default)]
     completed: bool,
-    #[serde(default)]
-    description: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -341,7 +339,6 @@ fn normalize(
                 _ => GameStatus::Scheduled,
             })
             .unwrap_or(GameStatus::Scheduled);
-        let _status_desc = comp.status.map(|s| s.inner.description).unwrap_or_default();
 
         let mut home: Option<TeamSide> = None;
         let mut away: Option<TeamSide> = None;

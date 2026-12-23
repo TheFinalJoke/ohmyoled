@@ -68,21 +68,21 @@ pub fn init(cfg: &SleepConfig) {
     let schedule = match SleepSchedule::from_config(cfg) {
         Ok(s) => s,
         Err(e) => {
-            log::error!("sleep: invalid schedule, sleep mode disabled: {e}");
+            tracing::error!("sleep: invalid schedule, sleep mode disabled: {e}");
             return;
         }
     };
     if schedule.is_empty() {
-        log::warn!("sleep: enabled but no schedule shapes configured; sleep mode is a no-op");
+        tracing::warn!("sleep: enabled but no schedule shapes configured; sleep mode is a no-op");
         return;
     }
     let initial = schedule.is_asleep(Local::now());
     let (tx, _rx) = watch::channel(initial);
     if GATE.set(tx).is_err() {
-        log::warn!("sleep: already initialized; ignoring duplicate init");
+        tracing::warn!("sleep: already initialized; ignoring duplicate init");
         return;
     }
-    log::info!(
+    tracing::info!(
         "sleep mode enabled (currently {})",
         if initial { "asleep — panels off" } else { "awake" }
     );
@@ -96,7 +96,7 @@ async fn supervisor(schedule: SleepSchedule) {
         let asleep = schedule.is_asleep(Local::now());
         if let Some(tx) = GATE.get() {
             if *tx.borrow() != asleep {
-                log::info!(
+                tracing::info!(
                     "sleep mode: {}",
                     if asleep { "entering sleep — panels off" } else { "waking" }
                 );

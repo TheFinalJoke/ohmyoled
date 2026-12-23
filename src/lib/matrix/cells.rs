@@ -166,6 +166,32 @@ pub fn draw_text_in_window(
     }
 }
 
+/// Truncate `s` to the widest prefix that fits `max_px` in `font`, appending
+/// an ASCII `...` ellipsis when truncation was needed. Returns `s` unchanged
+/// when it already fits. Shared by any renderer with a label row that might
+/// overflow (`hass`, `launch`), and by every e-ink renderer via
+/// [`crate::matrix::eink::layout::fit_text`]'s argument-order wrapper.
+pub fn truncate_to_width(s: &str, max_px: i32, font: &Font) -> String {
+    if font.text_width(s) <= max_px {
+        return s.to_string();
+    }
+    // ASCII "..." — the pixel font has no glyph for U+2026, which would render
+    // as a .notdef circle.
+    let ellipsis = "...";
+    let ellipsis_w = font.text_width(ellipsis);
+    let mut out = String::new();
+    for ch in s.chars() {
+        let mut probe = out.clone();
+        probe.push(ch);
+        if font.text_width(&probe) + ellipsis_w > max_px {
+            break;
+        }
+        out = probe;
+    }
+    out.push_str(ellipsis);
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -31,27 +31,17 @@ pub struct StockQuote {
 impl StockQuote {
     /// Absolute price delta from previous close.
     pub fn dollar_change(&self) -> f64 {
-        self.current - self.previous_close
+        dollar_change(self.current, self.previous_close)
     }
 
     /// Percentage delta from previous close.
     pub fn percent_change(&self) -> f64 {
-        if self.previous_close == 0.0 {
-            0.0
-        } else {
-            (self.dollar_change() / self.previous_close) * 100.0
-        }
+        percent_change(self.current, self.previous_close)
     }
 
     /// `Up`, `Down`, or `Flat` — used by the renderer to pick text color.
     pub fn direction(&self) -> Direction {
-        if self.current > self.previous_close {
-            Direction::Up
-        } else if self.current < self.previous_close {
-            Direction::Down
-        } else {
-            Direction::Flat
-        }
+        direction(self.current, self.previous_close)
     }
 }
 
@@ -60,6 +50,30 @@ pub enum Direction {
     Up,
     Down,
     Flat,
+}
+
+/// Shared by [`StockQuote`] and [`StockHistory`], which both track a
+/// `current` vs. `previous_close` pair.
+fn dollar_change(current: f64, previous_close: f64) -> f64 {
+    current - previous_close
+}
+
+fn percent_change(current: f64, previous_close: f64) -> f64 {
+    if previous_close == 0.0 {
+        0.0
+    } else {
+        (dollar_change(current, previous_close) / previous_close) * 100.0
+    }
+}
+
+fn direction(current: f64, previous_close: f64) -> Direction {
+    if current > previous_close {
+        Direction::Up
+    } else if current < previous_close {
+        Direction::Down
+    } else {
+        Direction::Flat
+    }
 }
 
 /// Regular trading session bounds (epoch seconds, UTC) for an
@@ -223,25 +237,15 @@ pub struct StockHistory {
 
 impl StockHistory {
     pub fn dollar_change(&self) -> f64 {
-        self.current - self.previous_close
+        dollar_change(self.current, self.previous_close)
     }
 
     pub fn percent_change(&self) -> f64 {
-        if self.previous_close == 0.0 {
-            0.0
-        } else {
-            (self.dollar_change() / self.previous_close) * 100.0
-        }
+        percent_change(self.current, self.previous_close)
     }
 
     pub fn direction(&self) -> Direction {
-        if self.current > self.previous_close {
-            Direction::Up
-        } else if self.current < self.previous_close {
-            Direction::Down
-        } else {
-            Direction::Flat
-        }
+        direction(self.current, self.previous_close)
     }
 }
 

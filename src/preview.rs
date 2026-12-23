@@ -92,7 +92,7 @@ fn font_dir() -> PathBuf {
 
 pub async fn run(name: &str, mut matrix: RGBMatrix) -> Result<(), String> {
     let fonts = font_dir();
-    log::info!("preview: rendering '{name}' with fonts from {}", fonts.display());
+    tracing::info!("preview: rendering '{name}' with fonts from {}", fonts.display());
     match name {
         "time" => preview_time(&mut matrix, &fonts).await,
         "weather" => preview_weather(&mut matrix, &fonts).await,
@@ -128,10 +128,11 @@ pub const EINK_NAMES: &[&str] = &[
 /// is quick.
 pub async fn run_eink(name: &str, mut display: EinkDisplay) -> Result<(), String> {
     let fonts = font_dir();
-    log::info!(
-        "preview: rendering eink '{name}' ({}x{}) with fonts from {}",
-        display.width(),
-        display.height(),
+    // Hoisted out of the macro call: tracing's macro expansion brings
+    // `tracing::field::display` into scope, shadowing the local `display`.
+    let (width, height) = (display.width(), display.height());
+    tracing::info!(
+        "preview: rendering eink '{name}' ({width}x{height}) with fonts from {}",
         fonts.display()
     );
     match name {

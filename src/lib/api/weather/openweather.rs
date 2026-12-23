@@ -6,11 +6,11 @@
 use super::geo::{lookup_ipinfo, GeoLocation};
 use super::icon_table::icon_for_owm_code;
 use super::model::{
-    CurrentWeather, DailyForecast, DayForecast, HourlyForecast, Weather, WeatherApiSource,
+    epoch_to_local, CurrentWeather, DailyForecast, DayForecast, HourlyForecast, Weather,
+    WeatherApiSource,
 };
 use crate::api::error::ApiError;
 use crate::api::http::get_json;
-use chrono::{DateTime, Local, TimeZone};
 use serde::Deserialize;
 use std::sync::Arc;
 use tokio::sync::OnceCell;
@@ -49,11 +49,7 @@ impl OpenWeatherClient {
             return Ok(loc.clone());
         }
         let loc = if self.cfg.use_current_location {
-            let token = self
-                .cfg
-                .ipinfo_token
-                .as_deref()
-                .unwrap_or("");
+            let token = self.cfg.ipinfo_token.as_deref().unwrap_or("");
             lookup_ipinfo(token).await?
         } else {
             let city = self
@@ -179,9 +175,9 @@ fn normalize(raw: OneCallResponse, loc: &GeoLocation) -> Result<Weather, ApiErro
         msg: "empty daily forecast".into(),
     })?;
 
-    let sunrise = ts_to_local(raw.current.sunrise);
-    let sunset = ts_to_local(raw.current.sunset);
-    let now = ts_to_local(raw.current.dt);
+    let sunrise = epoch_to_local(raw.current.sunrise);
+    let sunset = epoch_to_local(raw.current.sunset);
+    let now = epoch_to_local(raw.current.dt);
     let is_day = now < sunset;
 
     let icon = icon_for_owm_code(weather_entry.id, is_day);
@@ -199,7 +195,7 @@ fn normalize(raw: OneCallResponse, loc: &GeoLocation) -> Result<Weather, ApiErro
                 .map(|w| icon_for_owm_code(w.id, true))
                 .unwrap_or(icon);
             DailyForecast {
-                date: ts_to_local(d.dt).date_naive(),
+                date: epoch_to_local(d.dt).date_naive(),
                 high: d.temp.max,
                 low: d.temp.min,
                 icon: day_icon,
@@ -213,7 +209,7 @@ fn normalize(raw: OneCallResponse, loc: &GeoLocation) -> Result<Weather, ApiErro
         .iter()
         .take(12)
         .map(|h| HourlyForecast {
-            time: ts_to_local(h.dt),
+            time: epoch_to_local(h.dt),
             temp: h.temp,
             precipitation_chance: (h.pop * 100.0).round() as u32,
         })
@@ -244,10 +240,6 @@ fn normalize(raw: OneCallResponse, loc: &GeoLocation) -> Result<Weather, ApiErro
         hourly,
         daily,
     })
-}
-
-fn ts_to_local(ts: i64) -> DateTime<Local> {
-    Local.timestamp_opt(ts, 0).single().unwrap_or_else(Local::now)
 }
 
 #[cfg(test)]
