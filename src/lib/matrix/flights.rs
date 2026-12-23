@@ -325,12 +325,8 @@ fn bearing_to_screen(bearing_deg: f32, radius_px: f32) -> (i32, i32) {
 /// Smallest signed angular distance the head has rotated *past* a
 /// target bearing, in [0, 360).
 fn angular_delta_behind(sweep_deg: f32, target_deg: f32) -> f32 {
-    let d = (sweep_deg - target_deg).rem_euclid(360.0);
-    if d < 0.0 {
-        d + 360.0
-    } else {
-        d
-    }
+    // `rem_euclid` already guarantees a result in [0, 360).
+    (sweep_deg - target_deg).rem_euclid(360.0)
 }
 
 /// Per-channel multiply; saturates at 255.

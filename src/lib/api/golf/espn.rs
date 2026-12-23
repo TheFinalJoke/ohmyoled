@@ -80,39 +80,40 @@ struct Athlete {
 }
 
 fn normalize(tour: GolfTour, resp: ScoreboardResponse) -> GolfData {
-    let event = resp.events.into_iter().next();
-    let (event_name, status, leaderboard) = match event {
-        Some(e) => {
-            let status = e
-                .status
-                .map(|s| s.inner.description)
-                .unwrap_or_else(|| "Unknown".to_string());
-            let comp = e.competitions.into_iter().next();
-            let leaderboard = comp
-                .map(|c| {
-                    let mut entries: Vec<LeaderboardEntry> = c
-                        .competitors
-                        .into_iter()
-                        .map(|c| LeaderboardEntry {
-                            position: c.order,
-                            player_short: if !c.athlete.short_name.is_empty() {
-                                c.athlete.short_name
-                            } else {
-                                c.athlete.display_name
-                            },
-                            score: c.score,
-                        })
-                        .collect();
-                    entries.sort_by_key(|e| e.position);
-                    entries
-                })
-                .unwrap_or_default();
-            (e.name, status, leaderboard)
-        }
-        None => (String::new(), "No Event".to_string(), vec![]),
+    let Some(e) = resp.events.into_iter().next() else {
+        return GolfData {
+            tour,
+            event_name: String::new(),
+            status: "No Event".to_string(),
+            leaderboard: vec![],
+        };
     };
 
-    GolfData { tour, event_name, status, leaderboard }
+    let status = e.status.map(|s| s.inner.description).unwrap_or_else(|| "Unknown".to_string());
+    let leaderboard = e
+        .competitions
+        .into_iter()
+        .next()
+        .map(|c| {
+            let mut entries: Vec<LeaderboardEntry> = c
+                .competitors
+                .into_iter()
+                .map(|c| LeaderboardEntry {
+                    position: c.order,
+                    player_short: if !c.athlete.short_name.is_empty() {
+                        c.athlete.short_name
+                    } else {
+                        c.athlete.display_name
+                    },
+                    score: c.score,
+                })
+                .collect();
+            entries.sort_by_key(|e| e.position);
+            entries
+        })
+        .unwrap_or_default();
+
+    GolfData { tour, event_name: e.name, status, leaderboard }
 }
 
 #[cfg(test)]

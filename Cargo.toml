@@ -12,8 +12,6 @@ default-run = "ohmyoled"
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }
-log = "0.4"
-env_logger = "0.11"
 tokio = { version = "1", features = ["signal", "rt-multi-thread", "macros", "time"] }
 thiserror = "2"
 libc = "0.2"
@@ -39,6 +37,15 @@ sunrise = { version = "3", features = ["std"] }
 # chrono `DateTime`, so it slots into the existing Local::now() time handling.
 croner = "3"
 ohmyoled-matrix = { path = "crates/ohmyoled-matrix", default-features = false }
+anyhow = "1.0.103"
+tracing = "0.1.44"
+# Two logging drains (stderr + file) hang off one registry; `env-filter`
+# keeps RUST_LOG per-module overrides working like env_logger did.
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+# Bridges `log` records from deps (reqwest, rustls, ohmyoled-matrix's
+# transitive users) into tracing so they still reach both drains.
+tracing-log = "0.2"
+bon = "3.9.3"
 
 [features]
 # Hardware backend on by default. Disable with `--no-default-features` for

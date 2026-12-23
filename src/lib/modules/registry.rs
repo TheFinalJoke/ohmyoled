@@ -397,7 +397,7 @@ fn default_golf_tour() -> GolfTour {
 /// matches the order modules will rotate through the panel.
 pub async fn build(cfg: &RegistryConfig) -> Vec<Box<dyn DynModule>> {
     let mut modules: Vec<Box<dyn DynModule>> = Vec::new();
-    log::debug!(
+    tracing::debug!(
         "registry: parsed sections — time={} weather={} stock={} sport={} iss={} quake={} aurora={} flights={} launch={} hass={} pihole={}",
         cfg.time.len(),
         cfg.weather.len(),
@@ -415,126 +415,126 @@ pub async fn build(cfg: &RegistryConfig) -> Vec<Box<dyn DynModule>> {
     for t in cfg.time.iter().filter(|t| t.run) {
         match build_time(t).await {
             Ok(m) => {
-                log::info!("registry: time loaded (color={:?})", t.color);
+                tracing::info!("registry: time loaded (color={:?})", t.color);
                 modules.push(m);
             }
-            Err(e) => log::error!("time: skipping module: {e}"),
+            Err(e) => tracing::error!("time: skipping module: {e}"),
         }
     }
     for w in cfg.weather.iter().filter(|w| w.run) {
         match build_weather(w).await {
             Ok(m) => {
-                log::info!(
+                tracing::info!(
                     "registry: weather loaded (provider={}, current_location={})",
                     w.api.get_api(),
                     w.current_location
                 );
                 modules.push(m);
             }
-            Err(e) => log::error!("weather: skipping module: {e}"),
+            Err(e) => tracing::error!("weather: skipping module: {e}"),
         }
     }
     for s in cfg.stock.iter().filter(|s| s.run) {
         match build_stock(s).await {
             Ok(m) => {
-                log::info!("registry: stock loaded ({} via {})", s.symbol, s.api.get_api());
+                tracing::info!("registry: stock loaded ({} via {})", s.symbol, s.api.get_api());
                 modules.push(m);
             }
-            Err(e) => log::error!("stock: skipping module: {e}"),
+            Err(e) => tracing::error!("stock: skipping module: {e}"),
         }
         if s.chart {
             match build_stock_chart(s).await {
                 Ok(m) => {
-                    log::info!("registry: stock_chart loaded ({})", s.symbol);
+                    tracing::info!("registry: stock_chart loaded ({})", s.symbol);
                     modules.push(m);
                 }
-                Err(e) => log::error!("stock_chart: skipping module ({}): {e}", s.symbol),
+                Err(e) => tracing::error!("stock_chart: skipping module ({}): {e}", s.symbol),
             }
         }
     }
     for s in cfg.sport.iter().filter(|s| s.run()) {
         match build_sport(s).await {
             Ok(m) => {
-                log::info!("registry: sport loaded ({})", describe_sport(s));
+                tracing::info!("registry: sport loaded ({})", describe_sport(s));
                 modules.push(m);
             }
-            Err(e) => log::error!("sport: skipping module: {e}"),
+            Err(e) => tracing::error!("sport: skipping module: {e}"),
         }
     }
     for s in cfg.iss.iter().filter(|s| s.run) {
         match build_iss(s).await {
             Ok(m) => {
-                log::info!("registry: iss loaded (lat={}, lon={})", s.lat, s.lon);
+                tracing::info!("registry: iss loaded (lat={}, lon={})", s.lat, s.lon);
                 modules.push(m);
             }
-            Err(e) => log::error!("iss: skipping module: {e}"),
+            Err(e) => tracing::error!("iss: skipping module: {e}"),
         }
     }
     for s in cfg.quake.iter().filter(|s| s.run) {
         match build_quake(s).await {
             Ok(m) => {
-                log::info!("registry: quake loaded (feed={})", s.feed.slug());
+                tracing::info!("registry: quake loaded (feed={})", s.feed.slug());
                 modules.push(m);
             }
-            Err(e) => log::error!("quake: skipping module: {e}"),
+            Err(e) => tracing::error!("quake: skipping module: {e}"),
         }
     }
     for s in cfg.aurora.iter().filter(|s| s.run) {
         match build_aurora(s).await {
             Ok(m) => {
-                log::info!("registry: aurora loaded (threshold={})", s.alert_threshold);
+                tracing::info!("registry: aurora loaded (threshold={})", s.alert_threshold);
                 modules.push(m);
             }
-            Err(e) => log::error!("aurora: skipping module: {e}"),
+            Err(e) => tracing::error!("aurora: skipping module: {e}"),
         }
     }
     for s in cfg.flights.iter().filter(|s| s.run) {
         match build_flights(s).await {
             Ok(m) => {
-                log::info!(
+                tracing::info!(
                     "registry: flights loaded (lat={}, lon={}, radius_km={})",
                     s.lat, s.lon, s.radius_km
                 );
                 modules.push(m);
             }
-            Err(e) => log::error!("flights: skipping module: {e}"),
+            Err(e) => tracing::error!("flights: skipping module: {e}"),
         }
     }
     for s in cfg.launch.iter().filter(|s| s.run) {
         match build_launch(s).await {
             Ok(m) => {
-                log::info!(
+                tracing::info!(
                     "registry: launch loaded (agency_filter={:?})",
                     s.agency_filter
                 );
                 modules.push(m);
             }
-            Err(e) => log::error!("launch: skipping module: {e}"),
+            Err(e) => tracing::error!("launch: skipping module: {e}"),
         }
     }
     for s in cfg.hass.iter().filter(|s| s.run) {
         match build_hass(s).await {
             Ok(m) => {
-                log::info!(
+                tracing::info!(
                     "registry: hass loaded (entity_id={}, label={:?}, alarm_state={:?})",
                     s.entity_id, s.label, s.alarm_state
                 );
                 modules.push(m);
             }
-            Err(e) => log::error!("hass: skipping module: {e}"),
+            Err(e) => tracing::error!("hass: skipping module: {e}"),
         }
     }
     for s in cfg.pihole.iter().filter(|s| s.run) {
         match build_pihole(s).await {
             Ok(m) => {
-                log::info!(
+                tracing::info!(
                     "registry: pihole loaded (base_url={}, token={})",
                     s.base_url,
                     if s.token.is_some() { "present" } else { "none" }
                 );
                 modules.push(m);
             }
-            Err(e) => log::error!("pihole: skipping module: {e}"),
+            Err(e) => tracing::error!("pihole: skipping module: {e}"),
         }
     }
 
@@ -611,22 +611,32 @@ async fn build_weather(w: &WeatherSection) -> Result<Box<dyn DynModule>, String>
     Ok(module_with_ttl(collector, renderer, w.cache_ttl_secs))
 }
 
+/// Build a `StockHistoryCollector` from a stock section's provider. Shared by
+/// the chart-mode tile ([`build_stock_chart`]) and the e-ink stock tiles
+/// ([`build_eink_stock`], [`build_eink_stock_chart`]) — all three need the
+/// same intraday history regardless of `api_key` (Finnhub's own `/candle`
+/// endpoint is paid-tier only, so Finnhub-provider sections fall back to
+/// Yahoo for history; CoinGecko sections use CoinGecko's own history endpoint).
+fn stock_history_collector(s: &StockSection) -> Result<StockHistoryCollector, String> {
+    match s.api {
+        StockApi::Finnhub => StockHistoryCollector::from_yahoo(YahooConfig {
+            symbol: s.symbol.clone(),
+        })
+        .map_err(|e| e.to_string()),
+        StockApi::Coingecko => StockHistoryCollector::from_coingecko(CoingeckoConfig {
+            coin_id: s.symbol.clone(),
+        })
+        .map_err(|e| e.to_string()),
+    }
+}
+
 /// Build the chart-mode (historical) module for one stock entry. For
 /// Finnhub-style configs the chart source is always Yahoo (Finnhub's
 /// `/candle` is paid-tier only); for CoinGecko configs the chart is
 /// sourced from CoinGecko's own `/market_chart` endpoint so the same
 /// provider stays in use across both tiles.
 async fn build_stock_chart(s: &StockSection) -> Result<Box<dyn DynModule>, String> {
-    let collector = match s.api {
-        StockApi::Finnhub => StockHistoryCollector::from_yahoo(YahooConfig {
-            symbol: s.symbol.clone(),
-        })
-        .map_err(|e| e.to_string())?,
-        StockApi::Coingecko => StockHistoryCollector::from_coingecko(CoingeckoConfig {
-            coin_id: s.symbol.clone(),
-        })
-        .map_err(|e| e.to_string())?,
-    };
+    let collector = stock_history_collector(s)?;
     let renderer = StockChartMatrix::new_async()
         .await
         .map_err(|e| format!("stock_chart fonts: {e}"))?;
@@ -694,77 +704,118 @@ async fn build_sport(s: &SportSection) -> Result<Box<dyn DynModule>, String> {
     }
 }
 
-async fn build_iss(s: &IssSection) -> Result<Box<dyn DynModule>, String> {
-    let collector = IssCollector::from_wheretheiss(WhereTheIssConfig {
+/// Build an `IssCollector` from a section's user location. Shared by the LED
+/// ([`build_iss`]) and e-paper ([`build_eink_iss`]) tiles.
+fn iss_collector(s: &IssSection) -> Result<IssCollector, String> {
+    IssCollector::from_wheretheiss(WhereTheIssConfig {
         user_lat: s.lat,
         user_lon: s.lon,
     })
-    .map_err(|e| e.to_string())?;
+    .map_err(|e| e.to_string())
+}
+
+async fn build_iss(s: &IssSection) -> Result<Box<dyn DynModule>, String> {
+    let collector = iss_collector(s)?;
     let renderer = IssMatrix::new_async()
         .await
         .map_err(|e| format!("iss fonts: {e}"))?;
     Ok(module_with_ttl(collector, renderer, s.cache_ttl_secs))
 }
 
+/// Build a `QuakeCollector` from a section's feed selection. Shared by the
+/// LED ([`build_quake`]) and e-paper ([`build_eink_quake`]) tiles.
+fn quake_collector(s: &QuakeSection) -> Result<QuakeCollector, String> {
+    QuakeCollector::from_usgs(UsgsConfig { feed: s.feed }).map_err(|e| e.to_string())
+}
+
 async fn build_quake(s: &QuakeSection) -> Result<Box<dyn DynModule>, String> {
-    let collector = QuakeCollector::from_usgs(UsgsConfig { feed: s.feed })
-        .map_err(|e| e.to_string())?;
+    let collector = quake_collector(s)?;
     let renderer = QuakeMatrix::new_async()
         .await
         .map_err(|e| format!("quake fonts: {e}"))?;
     Ok(module_with_ttl(collector, renderer, s.cache_ttl_secs))
 }
 
-async fn build_aurora(s: &AuroraSection) -> Result<Box<dyn DynModule>, String> {
-    let collector = AuroraCollector::from_swpc(SwpcConfig {
+/// Build an `AuroraCollector` from a section's alert threshold. Shared by
+/// the LED ([`build_aurora`]) and e-paper ([`build_eink_aurora`]) tiles.
+fn aurora_collector(s: &AuroraSection) -> Result<AuroraCollector, String> {
+    AuroraCollector::from_swpc(SwpcConfig {
         alert_threshold: s.alert_threshold,
     })
-    .map_err(|e| e.to_string())?;
+    .map_err(|e| e.to_string())
+}
+
+async fn build_aurora(s: &AuroraSection) -> Result<Box<dyn DynModule>, String> {
+    let collector = aurora_collector(s)?;
     let renderer = AuroraMatrix::new_async()
         .await
         .map_err(|e| format!("aurora fonts: {e}"))?;
     Ok(module_with_ttl(collector, renderer, s.cache_ttl_secs))
 }
 
-async fn build_flights(s: &FlightsSection) -> Result<Box<dyn DynModule>, String> {
-    let collector = FlightsCollector::from_opensky(OpenSkyConfig {
+/// Build a `FlightsCollector` from a section's location + radius. Shared by
+/// the LED ([`build_flights`]) and e-paper ([`build_eink_flights`]) tiles.
+fn flights_collector(s: &FlightsSection) -> Result<FlightsCollector, String> {
+    FlightsCollector::from_opensky(OpenSkyConfig {
         user_lat: s.lat,
         user_lon: s.lon,
         radius_km: s.radius_km,
         airborne_only: s.airborne_only,
     })
-    .map_err(|e| e.to_string())?;
+    .map_err(|e| e.to_string())
+}
+
+async fn build_flights(s: &FlightsSection) -> Result<Box<dyn DynModule>, String> {
+    let collector = flights_collector(s)?;
     let renderer = FlightsMatrix::new_async()
         .await
         .map_err(|e| format!("flights fonts: {e}"))?;
     Ok(module_with_ttl(collector, renderer, s.cache_ttl_secs))
 }
 
-async fn build_launch(s: &LaunchSection) -> Result<Box<dyn DynModule>, String> {
-    let collector = LaunchCollector::from_lldev(LldevConfig {
+/// Build a `LaunchCollector` from a section's agency filter. Shared by the
+/// LED ([`build_launch`]) and e-paper ([`build_eink_launch`]) tiles.
+fn launch_collector(s: &LaunchSection) -> Result<LaunchCollector, String> {
+    LaunchCollector::from_lldev(LldevConfig {
         agency_filter: s.agency_filter.clone(),
     })
-    .map_err(|e| e.to_string())?;
+    .map_err(|e| e.to_string())
+}
+
+async fn build_launch(s: &LaunchSection) -> Result<Box<dyn DynModule>, String> {
+    let collector = launch_collector(s)?;
     let renderer = LaunchMatrix::new_async()
         .await
         .map_err(|e| format!("launch fonts: {e}"))?;
     Ok(module_with_ttl(collector, renderer, s.cache_ttl_secs))
 }
 
-async fn build_hass(s: &HassSection) -> Result<Box<dyn DynModule>, String> {
-    let collector = HassCollector::from_rest(HassRestConfig {
+/// Build a `HassCollector` from a section's connection details. Shared by
+/// the LED ([`build_hass`]) and e-paper ([`build_eink_hass`]) tiles.
+fn hass_collector(s: &HassSection) -> Result<HassCollector, String> {
+    HassCollector::from_rest(HassRestConfig {
         base_url: s.base_url.clone(),
         token: s.token.clone(),
         entity_id: s.entity_id.clone(),
         label_override: s.label.clone(),
     })
-    .map_err(|e| e.to_string())?;
-    let display = HassDisplay {
+    .map_err(|e| e.to_string())
+}
+
+/// Build the `HassDisplay` (colors + alarm state + mode) shared by both
+/// hass tiles — same config fields, same `Color::new` conversion.
+fn hass_display(s: &HassSection) -> HassDisplay {
+    HassDisplay {
         nominal_color: ohmyoled_matrix::Color::new(s.nominal_color.0, s.nominal_color.1, s.nominal_color.2),
         alarm_color: ohmyoled_matrix::Color::new(s.alarm_color.0, s.alarm_color.1, s.alarm_color.2),
         alarm_state: s.alarm_state.clone(),
         mode: s.display_mode,
-    };
+    }
+}
+
+async fn build_hass(s: &HassSection) -> Result<Box<dyn DynModule>, String> {
+    let collector = hass_collector(s)?;
+    let display = hass_display(s);
     let renderer = HassMatrix::with_fonts_async(
         crate::matrix::hass::HassFonts::default(),
         display,
@@ -774,16 +825,32 @@ async fn build_hass(s: &HassSection) -> Result<Box<dyn DynModule>, String> {
     Ok(module_with_ttl(collector, renderer, s.cache_ttl_secs))
 }
 
-async fn build_pihole(s: &PiholeSection) -> Result<Box<dyn DynModule>, String> {
-    let collector = PiholeCollector::from_v5(PiholeV5Config {
+/// Build a `PiholeCollector` from a section's connection details. Shared by
+/// the LED ([`build_pihole`]) and e-paper ([`build_eink_pihole`]) tiles.
+fn pihole_collector(s: &PiholeSection) -> Result<PiholeCollector, String> {
+    PiholeCollector::from_v5(PiholeV5Config {
         base_url: s.base_url.clone(),
         token: s.token.clone(),
     })
-    .map_err(|e| e.to_string())?;
+    .map_err(|e| e.to_string())
+}
+
+async fn build_pihole(s: &PiholeSection) -> Result<Box<dyn DynModule>, String> {
+    let collector = pihole_collector(s)?;
     let renderer = PiholeMatrix::new_async()
         .await
         .map_err(|e| format!("pihole fonts: {e}"))?;
     Ok(module_with_ttl(collector, renderer, s.cache_ttl_secs))
+}
+
+/// Build a `SportCollector` for one team. Shared by the LED
+/// ([`build_team_sport`]) and e-paper ([`build_eink_team_sport`]) tiles.
+fn team_sport_collector(kind: SportKind, team_logo: &crate::teams::Logo) -> SportCollector {
+    SportCollector::from_espn(EspnConfig {
+        sport: kind,
+        team_name: team_logo.name.clone(),
+        team_abbreviation: team_logo.shorthand.clone(),
+    })
 }
 
 async fn build_team_sport(
@@ -792,11 +859,7 @@ async fn build_team_sport(
     show_offseason: bool,
     cache_ttl_secs: Option<u64>,
 ) -> Result<Box<dyn DynModule>, String> {
-    let collector = SportCollector::from_espn(EspnConfig {
-        sport: kind,
-        team_name: team_logo.name.clone(),
-        team_abbreviation: team_logo.shorthand.clone(),
-    });
+    let collector = team_sport_collector(kind, team_logo);
     // The off-season card draws the team crest, but off-season payloads carry
     // no game (hence no per-side logo URL), so pass the configured badge URL
     // straight through for the renderer to fetch on demand.
@@ -938,7 +1001,7 @@ impl EinkRegistryConfig {
         let mode = self.mode.as_deref().and_then(|s| {
             let parsed = ohmyoled_matrix::parse_eink_mode(s);
             if parsed.is_none() {
-                log::warn!("eink: unknown mode '{s}', using auto (valid: auto|terminal|hardware)");
+                tracing::warn!("eink: unknown mode '{s}', using auto (valid: auto|terminal|hardware)");
             }
             parsed
         });
@@ -966,110 +1029,110 @@ pub async fn build_eink(cfg: &RegistryConfig, dims: (u32, u32)) -> Vec<Box<dyn D
     for t in cfg.time.iter().filter(|t| t.run) {
         match build_eink_time(t, dims).await {
             Ok(m) => {
-                log::info!("eink registry: time loaded");
+                tracing::info!("eink registry: time loaded");
                 modules.push(m);
             }
-            Err(e) => log::error!("eink time: skipping module: {e}"),
+            Err(e) => tracing::error!("eink time: skipping module: {e}"),
         }
     }
     for w in cfg.weather.iter().filter(|w| w.run) {
         match build_eink_weather(w, dims).await {
             Ok(m) => {
-                log::info!("eink registry: weather loaded (provider={})", w.api.get_api());
+                tracing::info!("eink registry: weather loaded (provider={})", w.api.get_api());
                 modules.push(m);
             }
-            Err(e) => log::error!("eink weather: skipping module: {e}"),
+            Err(e) => tracing::error!("eink weather: skipping module: {e}"),
         }
     }
 
     for s in cfg.iss.iter().filter(|s| s.run) {
         match build_eink_iss(s, dims).await {
             Ok(m) => {
-                log::info!("eink registry: iss loaded");
+                tracing::info!("eink registry: iss loaded");
                 modules.push(m);
             }
-            Err(e) => log::error!("eink iss: skipping module: {e}"),
+            Err(e) => tracing::error!("eink iss: skipping module: {e}"),
         }
     }
     for s in cfg.quake.iter().filter(|s| s.run) {
         match build_eink_quake(s, dims).await {
             Ok(m) => {
-                log::info!("eink registry: quake loaded");
+                tracing::info!("eink registry: quake loaded");
                 modules.push(m);
             }
-            Err(e) => log::error!("eink quake: skipping module: {e}"),
+            Err(e) => tracing::error!("eink quake: skipping module: {e}"),
         }
     }
     for s in cfg.aurora.iter().filter(|s| s.run) {
         match build_eink_aurora(s, dims).await {
             Ok(m) => {
-                log::info!("eink registry: aurora loaded");
+                tracing::info!("eink registry: aurora loaded");
                 modules.push(m);
             }
-            Err(e) => log::error!("eink aurora: skipping module: {e}"),
+            Err(e) => tracing::error!("eink aurora: skipping module: {e}"),
         }
     }
     for s in cfg.pihole.iter().filter(|s| s.run) {
         match build_eink_pihole(s, dims).await {
             Ok(m) => {
-                log::info!("eink registry: pihole loaded");
+                tracing::info!("eink registry: pihole loaded");
                 modules.push(m);
             }
-            Err(e) => log::error!("eink pihole: skipping module: {e}"),
+            Err(e) => tracing::error!("eink pihole: skipping module: {e}"),
         }
     }
     for s in cfg.stock.iter().filter(|s| s.run) {
         match build_eink_stock(s, dims).await {
             Ok(m) => {
-                log::info!("eink registry: stock loaded");
+                tracing::info!("eink registry: stock loaded");
                 modules.push(m);
             }
-            Err(e) => log::error!("eink stock: skipping module: {e}"),
+            Err(e) => tracing::error!("eink stock: skipping module: {e}"),
         }
         if s.chart {
             match build_eink_stock_chart(s, dims).await {
                 Ok(m) => {
-                    log::info!("eink registry: stock_chart loaded");
+                    tracing::info!("eink registry: stock_chart loaded");
                     modules.push(m);
                 }
-                Err(e) => log::error!("eink stock_chart: skipping module: {e}"),
+                Err(e) => tracing::error!("eink stock_chart: skipping module: {e}"),
             }
         }
     }
     for s in cfg.flights.iter().filter(|s| s.run) {
         match build_eink_flights(s, dims).await {
             Ok(m) => {
-                log::info!("eink registry: flights loaded");
+                tracing::info!("eink registry: flights loaded");
                 modules.push(m);
             }
-            Err(e) => log::error!("eink flights: skipping module: {e}"),
+            Err(e) => tracing::error!("eink flights: skipping module: {e}"),
         }
     }
     for s in cfg.launch.iter().filter(|s| s.run) {
         match build_eink_launch(s, dims).await {
             Ok(m) => {
-                log::info!("eink registry: launch loaded");
+                tracing::info!("eink registry: launch loaded");
                 modules.push(m);
             }
-            Err(e) => log::error!("eink launch: skipping module: {e}"),
+            Err(e) => tracing::error!("eink launch: skipping module: {e}"),
         }
     }
     for s in cfg.hass.iter().filter(|s| s.run) {
         match build_eink_hass(s, dims).await {
             Ok(m) => {
-                log::info!("eink registry: hass loaded");
+                tracing::info!("eink registry: hass loaded");
                 modules.push(m);
             }
-            Err(e) => log::error!("eink hass: skipping module: {e}"),
+            Err(e) => tracing::error!("eink hass: skipping module: {e}"),
         }
     }
     for s in cfg.sport.iter().filter(|s| s.run()) {
         match build_eink_sport(s, dims).await {
             Ok(m) => {
-                log::info!("eink registry: {} loaded", m.id());
+                tracing::info!("eink registry: {} loaded", m.id());
                 modules.push(m);
             }
-            Err(e) => log::error!("eink sport: skipping module: {e}"),
+            Err(e) => tracing::error!("eink sport: skipping module: {e}"),
         }
     }
 
@@ -1121,11 +1184,7 @@ async fn build_eink_team_sport(
     cache_ttl_secs: Option<u64>,
     dims: (u32, u32),
 ) -> Result<Box<dyn DynEinkModule>, String> {
-    let collector = SportCollector::from_espn(EspnConfig {
-        sport: kind,
-        team_name: team_logo.name.clone(),
-        team_abbreviation: team_logo.shorthand.clone(),
-    });
+    let collector = team_sport_collector(kind, team_logo);
     let renderer = EinkSportMatrix::new_async(dims)
         .await
         .map_err(|e| format!("eink sport fonts: {e}"))?
@@ -1161,11 +1220,7 @@ async fn build_eink_weather(w: &WeatherSection, dims: (u32, u32)) -> Result<Box<
 }
 
 async fn build_eink_iss(s: &IssSection, dims: (u32, u32)) -> Result<Box<dyn DynEinkModule>, String> {
-    let collector = IssCollector::from_wheretheiss(WhereTheIssConfig {
-        user_lat: s.lat,
-        user_lon: s.lon,
-    })
-    .map_err(|e| e.to_string())?;
+    let collector = iss_collector(s)?;
     let renderer = EinkIssMatrix::new_async(dims)
         .await
         .map_err(|e| format!("eink iss fonts: {e}"))?;
@@ -1173,8 +1228,7 @@ async fn build_eink_iss(s: &IssSection, dims: (u32, u32)) -> Result<Box<dyn DynE
 }
 
 async fn build_eink_quake(s: &QuakeSection, dims: (u32, u32)) -> Result<Box<dyn DynEinkModule>, String> {
-    let collector = QuakeCollector::from_usgs(UsgsConfig { feed: s.feed })
-        .map_err(|e| e.to_string())?;
+    let collector = quake_collector(s)?;
     let renderer = EinkQuakeMatrix::new_async(dims)
         .await
         .map_err(|e| format!("eink quake fonts: {e}"))?;
@@ -1182,10 +1236,7 @@ async fn build_eink_quake(s: &QuakeSection, dims: (u32, u32)) -> Result<Box<dyn 
 }
 
 async fn build_eink_aurora(s: &AuroraSection, dims: (u32, u32)) -> Result<Box<dyn DynEinkModule>, String> {
-    let collector = AuroraCollector::from_swpc(SwpcConfig {
-        alert_threshold: s.alert_threshold,
-    })
-    .map_err(|e| e.to_string())?;
+    let collector = aurora_collector(s)?;
     let renderer = EinkAuroraMatrix::new_async(dims)
         .await
         .map_err(|e| format!("eink aurora fonts: {e}"))?;
@@ -1193,11 +1244,7 @@ async fn build_eink_aurora(s: &AuroraSection, dims: (u32, u32)) -> Result<Box<dy
 }
 
 async fn build_eink_pihole(s: &PiholeSection, dims: (u32, u32)) -> Result<Box<dyn DynEinkModule>, String> {
-    let collector = PiholeCollector::from_v5(PiholeV5Config {
-        base_url: s.base_url.clone(),
-        token: s.token.clone(),
-    })
-    .map_err(|e| e.to_string())?;
+    let collector = pihole_collector(s)?;
     let renderer = EinkPiholeMatrix::new_async(dims)
         .await
         .map_err(|e| format!("eink pihole fonts: {e}"))?;
@@ -1208,16 +1255,7 @@ async fn build_eink_pihole(s: &PiholeSection, dims: (u32, u32)) -> Result<Box<dy
 /// the same intraday history as the chart tile (Yahoo for equities, CoinGecko
 /// for coins) — the `api_key` is unused here (Finnhub history is paid-tier).
 async fn build_eink_stock(s: &StockSection, dims: (u32, u32)) -> Result<Box<dyn DynEinkModule>, String> {
-    let collector = match s.api {
-        StockApi::Finnhub => StockHistoryCollector::from_yahoo(YahooConfig {
-            symbol: s.symbol.clone(),
-        })
-        .map_err(|e| e.to_string())?,
-        StockApi::Coingecko => StockHistoryCollector::from_coingecko(CoingeckoConfig {
-            coin_id: s.symbol.clone(),
-        })
-        .map_err(|e| e.to_string())?,
-    };
+    let collector = stock_history_collector(s)?;
     let renderer = EinkStockMatrix::new_async(dims)
         .await
         .map_err(|e| format!("eink stock fonts: {e}"))?;
@@ -1225,10 +1263,7 @@ async fn build_eink_stock(s: &StockSection, dims: (u32, u32)) -> Result<Box<dyn 
 }
 
 async fn build_eink_launch(s: &LaunchSection, dims: (u32, u32)) -> Result<Box<dyn DynEinkModule>, String> {
-    let collector = LaunchCollector::from_lldev(LldevConfig {
-        agency_filter: s.agency_filter.clone(),
-    })
-    .map_err(|e| e.to_string())?;
+    let collector = launch_collector(s)?;
     let renderer = EinkLaunchMatrix::new_async(dims)
         .await
         .map_err(|e| format!("eink launch fonts: {e}"))?;
@@ -1236,19 +1271,8 @@ async fn build_eink_launch(s: &LaunchSection, dims: (u32, u32)) -> Result<Box<dy
 }
 
 async fn build_eink_hass(s: &HassSection, dims: (u32, u32)) -> Result<Box<dyn DynEinkModule>, String> {
-    let collector = HassCollector::from_rest(HassRestConfig {
-        base_url: s.base_url.clone(),
-        token: s.token.clone(),
-        entity_id: s.entity_id.clone(),
-        label_override: s.label.clone(),
-    })
-    .map_err(|e| e.to_string())?;
-    let display = crate::matrix::hass::HassDisplay {
-        nominal_color: ohmyoled_matrix::Color::new(s.nominal_color.0, s.nominal_color.1, s.nominal_color.2),
-        alarm_color: ohmyoled_matrix::Color::new(s.alarm_color.0, s.alarm_color.1, s.alarm_color.2),
-        alarm_state: s.alarm_state.clone(),
-        mode: s.display_mode,
-    };
+    let collector = hass_collector(s)?;
+    let display = hass_display(s);
     let renderer = EinkHassMatrix::new_async(display, dims)
         .await
         .map_err(|e| format!("eink hass fonts: {e}"))?;
@@ -1256,16 +1280,7 @@ async fn build_eink_hass(s: &HassSection, dims: (u32, u32)) -> Result<Box<dyn Dy
 }
 
 async fn build_eink_stock_chart(s: &StockSection, dims: (u32, u32)) -> Result<Box<dyn DynEinkModule>, String> {
-    let collector = match s.api {
-        StockApi::Finnhub => StockHistoryCollector::from_yahoo(YahooConfig {
-            symbol: s.symbol.clone(),
-        })
-        .map_err(|e| e.to_string())?,
-        StockApi::Coingecko => StockHistoryCollector::from_coingecko(CoingeckoConfig {
-            coin_id: s.symbol.clone(),
-        })
-        .map_err(|e| e.to_string())?,
-    };
+    let collector = stock_history_collector(s)?;
     let renderer = EinkStockChartMatrix::new_async(dims)
         .await
         .map_err(|e| format!("eink stock_chart fonts: {e}"))?;
@@ -1273,13 +1288,7 @@ async fn build_eink_stock_chart(s: &StockSection, dims: (u32, u32)) -> Result<Bo
 }
 
 async fn build_eink_flights(s: &FlightsSection, dims: (u32, u32)) -> Result<Box<dyn DynEinkModule>, String> {
-    let collector = FlightsCollector::from_opensky(OpenSkyConfig {
-        user_lat: s.lat,
-        user_lon: s.lon,
-        radius_km: s.radius_km,
-        airborne_only: s.airborne_only,
-    })
-    .map_err(|e| e.to_string())?;
+    let collector = flights_collector(s)?;
     let renderer = EinkFlightsMatrix::new_async(dims)
         .await
         .map_err(|e| format!("eink flights fonts: {e}"))?;

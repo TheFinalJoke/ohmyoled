@@ -78,7 +78,12 @@ fn build_eink(app: &App, strict: bool, errs: &mut Vec<(String, String)>) -> Valu
 /// walk (which nests under `eink.modules` on the eink target). The
 /// cron-anchored `windows` list carried from a loaded config is re-attached
 /// here — the wizard doesn't edit it, but it must survive a round-trip.
-fn attach_sleep(app: &App, map: &mut Map<String, Value>, strict: bool, errs: &mut Vec<(String, String)>) {
+fn attach_sleep(
+    app: &App,
+    map: &mut Map<String, Value>,
+    strict: bool,
+    errs: &mut Vec<(String, String)>,
+) {
     let Some(inst) = app.instances.iter().find(|i| i.kind == "sleep") else {
         return;
     };
@@ -256,7 +261,10 @@ mod tests {
             } else {
                 &v["stock"]
             };
-            assert!(stock.is_array(), "two stocks should be an array on {target:?}");
+            assert!(
+                stock.is_array(),
+                "two stocks should be an array on {target:?}"
+            );
             assert_eq!(stock.as_array().unwrap().len(), 2);
         }
     }
@@ -275,7 +283,10 @@ mod tests {
         assert_eq!(v["sleep"]["enabled"], json!(true));
         assert_eq!(v["sleep"]["sleep"], json!("0 22 * * *"));
         assert_eq!(v["sleep"]["wake"], json!("0 7 * * *"));
-        assert!(v["sleep"].get("run").is_none(), "sleep uses enabled, not run");
+        assert!(
+            v["sleep"].get("run").is_none(),
+            "sleep uses enabled, not run"
+        );
 
         // And an eink config keeps it top-level (never under eink.modules).
         let eink_cfg = json!({
@@ -350,10 +361,9 @@ mod tests {
         // Corrupt the sleep cron field.
         let form = &mut app.instances.last_mut().unwrap().form;
         let idx = form.defs.iter().position(|d| d.id == "sleep").unwrap();
-        form.values[idx] =
-            crate::createjson::tui::field::FieldValue::Input(tui_input::Input::new(
-                "not a cron".into(),
-            ));
+        form.values[idx] = crate::createjson::tui::field::FieldValue::Input(tui_input::Input::new(
+            "not a cron".into(),
+        ));
         let err = build_value(&app, true).unwrap_err();
         assert!(err.iter().any(|(id, _)| id == "sleep"), "got {err:?}");
     }

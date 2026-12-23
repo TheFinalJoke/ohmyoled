@@ -126,24 +126,7 @@ impl EinkSportMatrix {
     /// immediately — never blocks the render path.
     fn prefetch_offseason_logo(&self, data: &SportData) {
         let Some(url) = self.offseason_logo_url.clone() else { return };
-        let name = data.team_name.clone();
-        if self.logo_cache.lock().unwrap().contains_key(&name) {
-            return;
-        }
-        if !self.logo_inflight.lock().unwrap().insert(name.clone()) {
-            return;
-        }
-        let cache = Arc::clone(&self.logo_cache);
-        let inflight = Arc::clone(&self.logo_inflight);
-        tokio::spawn(async move {
-            match fetch_logo(&url).await {
-                Ok(logo) => {
-                    cache.lock().unwrap().insert(name.clone(), logo);
-                }
-                Err(e) => log::warn!("eink sport: offseason logo fetch failed for {name} ({url}): {e}"),
-            }
-            inflight.lock().unwrap().remove(&name);
-        });
+        self.spawn_logo_fetch(data.team_name.clone(), url, "offseason logo");
     }
 
     /// Kick off a background fetch of a team's logo into the shared cache.
@@ -152,12 +135,18 @@ impl EinkSportMatrix {
     /// just leaves `frame` to draw the abbreviation box until the logo lands.
     fn prefetch_logo(&self, side: &TeamSide) {
         let Some(url) = side.logo_url.clone() else { return };
-        let name = side.name.clone();
-        // Already cached → nothing to do.
+        self.spawn_logo_fetch(side.name.clone(), url, "logo");
+    }
+
+    /// Shared body for [`Self::prefetch_logo`] / [`Self::prefetch_offseason_logo`]:
+    /// claim the in-flight slot for `name` (bailing if it's already cached or
+    /// already being fetched) and spawn the background fetch into the shared
+    /// cache. `what` only labels the warning on failure ("logo" vs "offseason
+    /// logo").
+    fn spawn_logo_fetch(&self, name: String, url: String, what: &'static str) {
         if self.logo_cache.lock().unwrap().contains_key(&name) {
             return;
         }
-        // Claim the in-flight slot; bail if another task is already fetching it.
         if !self.logo_inflight.lock().unwrap().insert(name.clone()) {
             return;
         }
@@ -168,7 +157,7 @@ impl EinkSportMatrix {
                 Ok(logo) => {
                     cache.lock().unwrap().insert(name.clone(), logo);
                 }
-                Err(e) => log::warn!("eink sport: logo fetch failed for {name} ({url}): {e}"),
+                Err(e) => tracing::warn!("eink sport: {what} fetch failed for {name} ({url}): {e}"),
             }
             inflight.lock().unwrap().remove(&name);
         });
@@ -443,7 +432,7 @@ async fn fetch_logo(url: &str) -> Result<RgbImage, String> {
     })
     .await
     {
-        log::debug!("eink sport: logo disk-cache hit for {url}");
+        tracing::debug!("eink sport: logo disk-cache hit for {url}");
         return Ok(img);
     }
 
@@ -474,7 +463,7 @@ async fn fetch_logo(url: &str) -> Result<RgbImage, String> {
                 .map_err(|e| e.to_string())
                 .and_then(|_| out.save(&path).map_err(|e| e.to_string()));
             if let Err(e) = saved {
-                log::debug!("eink sport: logo cache write failed ({}): {e}", path.display());
+                tracing::debug!("eink sport: logo cache write failed ({}): {e}", path.display());
             }
         }
         Ok(out)

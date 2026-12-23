@@ -78,21 +78,32 @@ impl BdfFont {
                 // BBX <width> <height> <offset_x> <offset_y>
                 let parts: Vec<&str> = line.split_whitespace().collect();
                 if parts.len() >= 5 {
-                    width = parts[1].parse().map_err(|e: std::num::ParseIntError| e.to_string())?;
-                    height = parts[2].parse().map_err(|e: std::num::ParseIntError| e.to_string())?;
-                    offset_x = parts[3].parse().map_err(|e: std::num::ParseIntError| e.to_string())?;
-                    offset_y = parts[4].parse().map_err(|e: std::num::ParseIntError| e.to_string())?;
+                    width = parse_i32(parts[1])?;
+                    height = parse_i32(parts[2])?;
+                    offset_x = parse_i32(parts[3])?;
+                    offset_y = parse_i32(parts[4])?;
                 }
             } else if line.starts_with("DWIDTH") && in_char {
                 // DWIDTH <x_advance> <y_advance> — we only care about x
                 let parts: Vec<&str> = line.split_whitespace().collect();
                 if parts.len() >= 2 {
-                    dwidth = parts[1].parse().map_err(|e: std::num::ParseIntError| e.to_string())?;
+                    dwidth = parse_i32(parts[1])?;
                 }
             } else if line == "BITMAP" {
                 in_bitmap = true;
             } else if line == "ENDCHAR" {
-                glyphs.insert(codepoint, BdfGlyph { codepoint, width, height, offset_x, offset_y, dwidth, rows: rows.clone() });
+                glyphs.insert(
+                    codepoint,
+                    BdfGlyph {
+                        codepoint,
+                        width,
+                        height,
+                        offset_x,
+                        offset_y,
+                        dwidth,
+                        rows: rows.clone(),
+                    },
+                );
                 in_char = false;
                 in_bitmap = false;
             } else if in_bitmap && !line.is_empty() {
@@ -107,7 +118,11 @@ impl BdfFont {
             }
         }
 
-        Ok(BdfFont { ascent, descent, glyphs })
+        Ok(BdfFont {
+            ascent,
+            descent,
+            glyphs,
+        })
     }
 }
 
@@ -116,6 +131,12 @@ fn parse_int_after(line: &str, keyword: &str) -> Result<i32, String> {
         .trim()
         .parse()
         .map_err(|e: std::num::ParseIntError| format!("parsing {keyword}: {e}"))
+}
+
+/// Parse a single BDF field value, converting the error to a plain `String`.
+fn parse_i32(s: &str) -> Result<i32, String> {
+    s.parse()
+        .map_err(|e: std::num::ParseIntError| e.to_string())
 }
 
 #[cfg(test)]

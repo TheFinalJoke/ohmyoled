@@ -156,7 +156,9 @@ impl SevenIn5V2 {
     /// Send a single command byte (DC low).
     fn cmd(&mut self, c: u8) -> Result<(), String> {
         self.dc.set_low();
-        self.spi.write(&[c]).map_err(|e| format!("spi cmd {c:#04x}: {e}"))?;
+        self.spi
+            .write(&[c])
+            .map_err(|e| format!("spi cmd {c:#04x}: {e}"))?;
         Ok(())
     }
 
@@ -164,7 +166,9 @@ impl SevenIn5V2 {
     fn data(&mut self, d: &[u8]) -> Result<(), String> {
         self.dc.set_high();
         for chunk in d.chunks(SPI_CHUNK) {
-            self.spi.write(chunk).map_err(|e| format!("spi data: {e}"))?;
+            self.spi
+                .write(chunk)
+                .map_err(|e| format!("spi data: {e}"))?;
         }
         Ok(())
     }
@@ -458,7 +462,7 @@ impl EinkHardwareBackend {
         // mis-wired BUSY pin, wrong panel revision, or unpowered HAT makes that
         // hang, so log *before* the call — if you see this line but not the
         // matching "initialised on SPI0" line, init is stuck on BUSY.
-        log::info!("eink: opening {model} panel on SPI0 (reset + BUSY handshake)…");
+        tracing::info!("eink: opening {model} panel on SPI0 (reset + BUSY handshake)…");
         let panel = match model.as_str() {
             "4in2" | "4in2_v2" => {
                 let mut spi = ExclusiveDevice::new(bus, NoCs, Delay)
@@ -466,12 +470,12 @@ impl EinkHardwareBackend {
                 let mut delay = Delay;
                 let epd = Epd4in2::new(&mut spi, busy, dc, rst, &mut delay, None)
                     .map_err(|e| format!("epd 4in2 init failed: {e:?}"))?;
-                log::info!("eink: Waveshare 4in2 (400x300) initialised on SPI0");
+                tracing::info!("eink: Waveshare 4in2 (400x300) initialised on SPI0");
                 Panel::FourIn2 { spi, epd, delay }
             }
             "7in5" | "7in5_v2" => {
                 let p = SevenIn5V2::new(bus, rst, dc, busy)?;
-                log::info!("eink: Waveshare 7in5 V2 (800x480) initialised on SPI0");
+                tracing::info!("eink: Waveshare 7in5 V2 (800x480) initialised on SPI0");
                 Panel::SevenIn5V2(p)
             }
             other => {
@@ -485,6 +489,15 @@ impl EinkHardwareBackend {
     }
 }
 
+/// Log a backend operation's error, if any, tagged with what it was trying
+/// to do (e.g. "frame update", "clear"). Shared by every [`EinkBackend`]
+/// method below so the logging line isn't repeated per call.
+fn log_err(action: &str, r: Result<(), String>) {
+    if let Err(e) = r {
+        tracing::error!("eink: {action} failed: {e}");
+    }
+}
+
 impl EinkBackend for EinkHardwareBackend {
     fn flush(&mut self, packed: &[u8], _width: u32, _height: u32) {
         // Our packed buffer matches the panel's expected layout (MSB-first,
@@ -495,9 +508,7 @@ impl EinkBackend for EinkHardwareBackend {
                 .map_err(|e| format!("{e:?}")),
             Panel::SevenIn5V2(p) => p.update(packed),
         };
-        if let Err(e) = r {
-            log::error!("eink: frame update failed: {e}");
-        }
+        log_err("frame update", r);
     }
 
     fn flush_fast(&mut self, packed: &[u8], _width: u32, _height: u32) {
@@ -508,9 +519,7 @@ impl EinkBackend for EinkHardwareBackend {
                 .map_err(|e| format!("{e:?}")),
             Panel::SevenIn5V2(p) => p.update_fast(packed),
         };
-        if let Err(e) = r {
-            log::error!("eink: fast frame update failed: {e}");
-        }
+        log_err("fast frame update", r);
     }
 
     fn flush_full(&mut self, packed: &[u8], _width: u32, _height: u32) {
@@ -520,9 +529,7 @@ impl EinkBackend for EinkHardwareBackend {
                 .map_err(|e| format!("{e:?}")),
             Panel::SevenIn5V2(p) => p.update_full(packed),
         };
-        if let Err(e) = r {
-            log::error!("eink: full frame update failed: {e}");
-        }
+        log_err("full frame update", r);
     }
 
     fn clear(&mut self) {
@@ -532,8 +539,6 @@ impl EinkBackend for EinkHardwareBackend {
             }
             Panel::SevenIn5V2(p) => p.clear(),
         };
-        if let Err(e) = r {
-            log::error!("eink: clear failed: {e}");
-        }
+        log_err("clear", r);
     }
 }

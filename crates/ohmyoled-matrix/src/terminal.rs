@@ -8,7 +8,8 @@
 
 use crate::backend::Backend;
 use image::RgbImage;
-use std::io::Write;
+use std::fmt::Write as _;
+use std::io::Write as _;
 
 /// The terminal (test-mode) backend.
 #[derive(Default)]
@@ -34,7 +35,7 @@ impl Backend for TerminalBackend {
                 if r == 0 && g == 0 && b == 0 {
                     buf.push(' ');
                 } else {
-                    buf.push_str(&format!("\x1b[38;2;{r};{g};{b}m\u{2022}\x1b[0m"));
+                    let _ = write!(buf, "\x1b[38;2;{r};{g};{b}m\u{2022}\x1b[0m");
                 }
             }
             buf.push('\n');

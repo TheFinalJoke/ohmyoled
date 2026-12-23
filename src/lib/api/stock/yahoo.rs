@@ -82,12 +82,8 @@ impl YahooProvider {
             day: day
                 .map(|p| HistorySeries::from_samples(p.closes, p.times, p.session))
                 .unwrap_or_else(|_| HistorySeries::from_closes(vec![])),
-            month: month
-                .map(|p| HistorySeries::from_closes(p.closes))
-                .unwrap_or_else(|_| HistorySeries::from_closes(vec![])),
-            year: year
-                .map(|p| HistorySeries::from_closes(p.closes))
-                .unwrap_or_else(|_| HistorySeries::from_closes(vec![])),
+            month: history_or_empty(month),
+            year: history_or_empty(year),
         })
     }
 
@@ -106,6 +102,13 @@ impl YahooProvider {
             msg: format!("missing chart payload for range={range} interval={interval}"),
         })
     }
+}
+
+/// Collapse a per-window fetch result into a `HistorySeries`, falling
+/// back to an empty series when that window's fetch failed.
+fn history_or_empty(r: Result<ParsedWindow, ApiError>) -> HistorySeries {
+    r.map(|p| HistorySeries::from_closes(p.closes))
+        .unwrap_or_else(|_| HistorySeries::from_closes(vec![]))
 }
 
 #[derive(Debug)]

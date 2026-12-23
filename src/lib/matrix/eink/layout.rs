@@ -197,26 +197,13 @@ pub fn hbar(img: &mut RgbImage, x: i32, y: i32, w: i32, h: i32, frac: f32, ticks
 
 /// Truncate `text` to the widest prefix that fits `max_px` in `font`, adding
 /// an `…` when it was cut. Returns `text` unchanged when it already fits.
+///
+/// Thin argument-order wrapper over [`crate::matrix::cells::truncate_to_width`]
+/// — same ASCII-ellipsis truncation used by the non-eink renderers (`hass`,
+/// `launch`), kept as one implementation now that both sides of the panel
+/// split needed it.
 pub fn fit_text(font: &Font, text: &str, max_px: i32) -> String {
-    if font.text_width(text) <= max_px {
-        return text.to_string();
-    }
-    // ASCII "..." — the pixel fonts have no glyph for the single-char ellipsis
-    // (U+2026), which renders as a .notdef circle.
-    let ell = "...";
-    let ell_w = font.text_width(ell);
-    let mut out = String::new();
-    let mut w = 0;
-    for ch in text.chars() {
-        let cw = font.text_width(&ch.to_string());
-        if w + cw + ell_w > max_px {
-            break;
-        }
-        out.push(ch);
-        w += cw;
-    }
-    out.push_str(ell);
-    out
+    crate::matrix::cells::truncate_to_width(text, max_px, font)
 }
 
 /// Total width a [`badge`] occupies for `text` (box + horizontal padding).

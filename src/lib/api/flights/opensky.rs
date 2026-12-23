@@ -14,7 +14,7 @@
 use super::model::{FlightInfo, FlightSnapshot};
 use crate::api::error::ApiError;
 use crate::api::http::get_json;
-use crate::api::iss::haversine_km;
+use crate::api::iss::{haversine_km, validate_lat_lon};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -51,18 +51,7 @@ struct BBox {
 
 impl OpenSkyProvider {
     pub fn new(cfg: OpenSkyConfig) -> Result<Self, ApiError> {
-        if !(-90.0..=90.0).contains(&cfg.user_lat) {
-            return Err(ApiError::Config(format!(
-                "opensky: user_lat {} outside [-90, 90]",
-                cfg.user_lat
-            )));
-        }
-        if !(-180.0..=180.0).contains(&cfg.user_lon) {
-            return Err(ApiError::Config(format!(
-                "opensky: user_lon {} outside [-180, 180]",
-                cfg.user_lon
-            )));
-        }
+        validate_lat_lon("opensky", cfg.user_lat, cfg.user_lon)?;
         if !(1.0..=500.0).contains(&cfg.radius_km) {
             return Err(ApiError::Config(format!(
                 "opensky: radius_km {} outside (1, 500] — OpenSky's bbox grows quadratically",
@@ -173,7 +162,7 @@ fn parse_state(s: &[Value], user_lat: f64, user_lon: f64) -> Option<FlightInfo> 
     let callsign = s
         .get(1)
         .and_then(|v| v.as_str())
-        .map(|s| s.trim().to_string())
+        .map(|cs| cs.trim().to_string())
         .unwrap_or_default();
     let country = s
         .get(2)
@@ -262,15 +251,10 @@ mod tests {
     fn altitude_falls_back_to_geo_when_baro_missing() {
         // DAL2451 has baro 9753.6 m -> ~32000 ft.
         let snap = snapshot_from_raw(parse_fixture(), 40.6413, -73.7781, 100.0, false);
-        let dal = snap
-            .closest
-            .as_ref()
-            .map(|_| ()) // closest is the on-ground one; pull DAL directly
-            .map(|_| {
-                let states = parse_fixture().states.unwrap();
-                parse_state(&states[0], 40.6413, -73.7781).unwrap()
-            })
-            .unwrap();
+        assert!(snap.closest.is_some(), "expected a closest flight");
+        // closest is the on-ground one; pull DAL (index 0) directly.
+        let states = parse_fixture().states.unwrap();
+        let dal = parse_state(&states[0], 40.6413, -73.7781).unwrap();
         // 9753.6 m × 3.28084 = ~32000 ft
         assert!(
             (31800..=32100).contains(&dal.altitude_ft),

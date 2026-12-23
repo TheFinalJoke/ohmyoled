@@ -66,22 +66,14 @@ where
 
     async fn render_cached(&mut self, display: &mut EinkDisplay) -> Result<(), ModuleError> {
         let id = self.id;
-        match acquire_snapshot(id, &mut self.source, &mut self.last_good).await {
-            Some(data) => {
-                let started = std::time::Instant::now();
-                log::debug!("[{id}] eink render begin");
-                let r = self
-                    .renderer
-                    .render(display, data.as_ref())
-                    .await
-                    .map_err(Into::into);
-                log::debug!("[{id}] eink render done in {} ms", started.elapsed().as_millis());
-                r
-            }
-            None => {
-                log::warn!("[{id}] no data yet; skipping eink render");
-                Ok(())
-            }
-        }
+        let Some(data) = acquire_snapshot(id, &mut self.source, &mut self.last_good).await else {
+            tracing::warn!("[{id}] no data yet; skipping eink render");
+            return Ok(());
+        };
+        let started = std::time::Instant::now();
+        tracing::debug!("[{id}] eink render begin");
+        let result = self.renderer.render(display, data.as_ref()).await.map_err(Into::into);
+        tracing::debug!("[{id}] eink render done in {} ms", started.elapsed().as_millis());
+        result
     }
 }

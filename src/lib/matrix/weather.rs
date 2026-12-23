@@ -55,7 +55,7 @@ use crate::matrix::cells::draw_text_in_window;
 use crate::matrix::error::RenderError;
 use crate::matrix::renderer::Renderer;
 use async_trait::async_trait;
-use chrono::{Datelike, Local, Timelike};
+use chrono::{Datelike, Local};
 use image::RgbImage;
 use ohmyoled_matrix::graphics::{draw_text, Font};
 use ohmyoled_matrix::{Color, RGBMatrix};
@@ -1128,13 +1128,6 @@ fn flash(img: &mut RgbImage, color: Color) {
 fn dim(c: Color, factor: u8) -> Color {
     Color::new(c.r / factor, c.g / factor, c.b / factor)
 }
-
-// Silence unused-import warning when only `Timelike` becomes idle in some
-// configurations — the trait is needed for `chrono::Local::now().hour()`
-// style calls in future helpers.
-const _: fn() = || {
-    let _ = Local::now().hour();
-};
 
 #[cfg(test)]
 mod tests {

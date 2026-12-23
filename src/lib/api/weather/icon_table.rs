@@ -177,8 +177,10 @@ pub fn icon_for_nws_condition(condition: &str, is_day: bool) -> WeatherIcon {
         SNOW
     } else if has(&["cloudy", "cloud"]) {
         CLOUDY
+    } else if is_day {
+        SUNNY
     } else {
-        if is_day { SUNNY } else { CLEAR_NIGHT }
+        CLEAR_NIGHT
     }
 }
 

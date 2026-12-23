@@ -38,7 +38,7 @@ async fn await_shutdown() {
 /// async-drop teardown (unreliable across reqwest + tokio under signal),
 /// matching the LED handler in `main.rs`. Never returns.
 fn clear_and_exit(display: &mut EinkDisplay) -> ! {
-    log::info!("eink scheduler: shutdown signal — clearing panel");
+    tracing::info!("eink scheduler: shutdown signal — clearing panel");
     display.clear();
     unsafe { libc::_exit(130) }
 }
@@ -47,14 +47,14 @@ fn clear_and_exit(display: &mut EinkDisplay) -> ! {
 /// via the libc handler installed in `main.rs`.
 pub async fn run(mut matrix: RGBMatrix, mut modules: Vec<Box<dyn DynModule>>) -> Result<(), ModuleError> {
     if modules.is_empty() {
-        log::warn!("scheduler: no modules enabled; idling");
+        tracing::warn!("scheduler: no modules enabled; idling");
         loop {
             tokio::time::sleep(std::time::Duration::from_secs(60)).await;
         }
     }
 
     let ids: Vec<&'static str> = modules.iter().map(|m| m.id()).collect();
-    log::info!(
+    tracing::info!(
         "scheduler: starting with {} module(s): {}",
         modules.len(),
         ids.join(", ")
@@ -65,22 +65,22 @@ pub async fn run(mut matrix: RGBMatrix, mut modules: Vec<Box<dyn DynModule>>) ->
         // Sleep mode: blank the panel and park until wake. The LED path exits
         // via the libc signal handler, so there's no shutdown race to honor.
         if sleep::is_sleeping() {
-            log::info!("scheduler: asleep; blanking panel until wake");
+            tracing::info!("scheduler: asleep; blanking panel until wake");
             matrix.clear();
             sleep::wait_until_awake().await;
-            log::info!("scheduler: awake; resuming");
+            tracing::info!("scheduler: awake; resuming");
             continue;
         }
         cycle = cycle.wrapping_add(1);
-        log::debug!("scheduler: cycle {cycle} begin");
+        tracing::debug!("scheduler: cycle {cycle} begin");
         let started = std::time::Instant::now();
         for module in modules.iter_mut() {
-            log::debug!("scheduler: cycle {cycle} -> [{}]", module.id());
+            tracing::debug!("scheduler: cycle {cycle} -> [{}]", module.id());
             if let Err(e) = module.render_cached(&mut matrix).await {
-                log::error!("[{}] cycle failed: {e}", module.id());
+                tracing::error!("[{}] cycle failed: {e}", module.id());
             }
         }
-        log::debug!(
+        tracing::debug!(
             "scheduler: cycle {cycle} complete in {} ms",
             started.elapsed().as_millis()
         );
@@ -103,7 +103,7 @@ pub async fn run_eink(
     }
 
     if modules.is_empty() {
-        log::warn!("eink scheduler: no modules enabled; idling");
+        tracing::warn!("eink scheduler: no modules enabled; idling");
         loop {
             tokio::select! {
                 _ = tokio::time::sleep(std::time::Duration::from_secs(60)) => {}
@@ -113,7 +113,7 @@ pub async fn run_eink(
     }
 
     let ids: Vec<&'static str> = modules.iter().map(|m| m.id()).collect();
-    log::info!(
+    tracing::info!(
         "eink scheduler: starting with {} module(s): {}",
         modules.len(),
         ids.join(", ")
@@ -124,34 +124,34 @@ pub async fn run_eink(
         // Sleep mode: blank the panel once, then park until wake — but keep
         // honoring shutdown while parked so SIGINT still clears and exits.
         if sleep::is_sleeping() {
-            log::info!("eink scheduler: asleep; blanking panel until wake");
+            tracing::info!("eink scheduler: asleep; blanking panel until wake");
             display.clear();
             tokio::select! {
                 _ = sleep::wait_until_awake() => {
-                    log::info!("eink scheduler: awake; resuming");
+                    tracing::info!("eink scheduler: awake; resuming");
                     continue 'outer;
                 }
                 _ = await_shutdown() => break 'outer,
             }
         }
         cycle = cycle.wrapping_add(1);
-        log::debug!("eink scheduler: cycle {cycle} begin");
+        tracing::debug!("eink scheduler: cycle {cycle} begin");
         let started = std::time::Instant::now();
         for module in modules.iter_mut() {
-            log::debug!("eink scheduler: cycle {cycle} -> [{}]", module.id());
+            tracing::debug!("eink scheduler: cycle {cycle} -> [{}]", module.id());
             // Race the render against shutdown. The render is only cancellable
             // during its post-push dwell (the frame is already on the panel), so
             // dropping it here never interrupts an in-flight SPI transfer.
             tokio::select! {
                 r = module.render_cached(&mut display) => {
                     if let Err(e) = r {
-                        log::error!("[{}] eink cycle failed: {e}", module.id());
+                        tracing::error!("[{}] eink cycle failed: {e}", module.id());
                     }
                 }
                 _ = await_shutdown() => break 'outer,
             }
         }
-        log::debug!(
+        tracing::debug!(
             "eink scheduler: cycle {cycle} complete in {} ms",
             started.elapsed().as_millis()
         );

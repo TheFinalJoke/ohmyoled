@@ -16,11 +16,11 @@
 use super::geo::{lookup_ipinfo, GeoLocation};
 use super::icon_table::icon_for_accuweather_code;
 use super::model::{
-    CurrentWeather, DailyForecast, DayForecast, HourlyForecast, Weather, WeatherApiSource,
+    epoch_to_local, CurrentWeather, DailyForecast, DayForecast, HourlyForecast, Weather,
+    WeatherApiSource,
 };
 use crate::api::error::ApiError;
 use crate::api::http::get_json;
-use chrono::{DateTime, Local, TimeZone};
 use serde::Deserialize;
 use std::sync::Arc;
 use tokio::sync::OnceCell;
@@ -81,6 +81,20 @@ impl AccuWeatherClient {
         Ok(lookup.key)
     }
 
+    /// Append `apikey` + `extra` query params to `base`. `what` names the
+    /// endpoint in the error message if the URL fails to parse.
+    fn endpoint_url(
+        &self,
+        base: &str,
+        extra: &[(&str, &str)],
+        what: &str,
+    ) -> Result<reqwest::Url, ApiError> {
+        let mut params = vec![("apikey", self.cfg.api_key.as_str())];
+        params.extend_from_slice(extra);
+        reqwest::Url::parse_with_params(base, &params)
+            .map_err(|e| ApiError::Config(format!("accuweather {what} url: {e}")))
+    }
+
     pub async fn poll(&self) -> Result<Weather, ApiError> {
         let loc = self.resolve_location().await?;
         let key = self.resolve_location_key(&loc).await?;
@@ -88,30 +102,23 @@ impl AccuWeatherClient {
         // Fan out: current conditions + 5-day forecast + 12-hour forecast.
         // 12hour is a paid tier; if the request fails we leave hourly empty
         // and the precip-bar screen skips itself rather than the entire poll.
-        let conditions_url = reqwest::Url::parse_with_params(
-            &format!("https://dataservice.accuweather.com/currentconditions/v1/{key}"),
-            &[("apikey", self.cfg.api_key.as_str()), ("details", "true")],
-        )
-        .map_err(|e| ApiError::Config(format!("accuweather conditions url: {e}")))?;
         let metric = matches!(self.cfg.units.as_str(), "metric");
-        let daily_url = reqwest::Url::parse_with_params(
+        let metric_str = if metric { "true" } else { "false" };
+        let conditions_url = self.endpoint_url(
+            &format!("https://dataservice.accuweather.com/currentconditions/v1/{key}"),
+            &[("details", "true")],
+            "conditions",
+        )?;
+        let daily_url = self.endpoint_url(
             &format!("https://dataservice.accuweather.com/forecasts/v1/daily/5day/{key}"),
-            &[
-                ("apikey", self.cfg.api_key.as_str()),
-                ("details", "true"),
-                ("metric", if metric { "true" } else { "false" }),
-            ],
-        )
-        .map_err(|e| ApiError::Config(format!("accuweather daily url: {e}")))?;
-        let hourly_url = reqwest::Url::parse_with_params(
+            &[("details", "true"), ("metric", metric_str)],
+            "daily",
+        )?;
+        let hourly_url = self.endpoint_url(
             &format!("https://dataservice.accuweather.com/forecasts/v1/hourly/12hour/{key}"),
-            &[
-                ("apikey", self.cfg.api_key.as_str()),
-                ("details", "true"),
-                ("metric", if metric { "true" } else { "false" }),
-            ],
-        )
-        .map_err(|e| ApiError::Config(format!("accuweather hourly url: {e}")))?;
+            &[("details", "true"), ("metric", metric_str)],
+            "hourly",
+        )?;
 
         let (conditions_res, daily_res, hourly_res) = tokio::join!(
             get_json::<Vec<CurrentConditionRaw>>(conditions_url.as_str(), &[]),
@@ -156,6 +163,7 @@ struct GeoPositionResponse {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 struct CurrentConditionRaw {
+    #[allow(dead_code)]
     epoch_time: i64,
     weather_text: String,
     weather_icon: u8,
@@ -282,7 +290,6 @@ fn normalize(
     };
 
     let icon = icon_for_accuweather_code(conditions.weather_icon, conditions.is_day_time);
-    let _now = epoch_to_local(conditions.epoch_time);
 
     let today = &daily_raw[0]; // caller guarantees non-empty
     let daily = daily_raw
@@ -333,10 +340,6 @@ fn normalize(
         hourly,
         daily,
     }
-}
-
-fn epoch_to_local(ts: i64) -> DateTime<Local> {
-    Local.timestamp_opt(ts, 0).single().unwrap_or_else(Local::now)
 }
 
 #[cfg(test)]

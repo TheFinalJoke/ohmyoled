@@ -45,7 +45,7 @@
 //! (`site.api.espn.com/.../scoreboard`). No API key required.
 
 use crate::api::golf::{GolfData, LeaderboardEntry};
-use crate::matrix::cells::{draw_cell, draw_pieces_in_box, Align, Piece, SCROLL_GAP};
+use crate::matrix::cells::{draw_cell, draw_pieces_in_box, overflow_period, Align, Piece};
 use crate::matrix::error::RenderError;
 use crate::matrix::renderer::Renderer;
 use async_trait::async_trait;
@@ -208,11 +208,7 @@ impl GolfMatrix {
         } else {
             0
         };
-        let status_period = if status_w > HEADER_STATUS_BOX_W {
-            status_w + SCROLL_GAP
-        } else {
-            0
-        };
+        let status_period = overflow_period(status_w, HEADER_STATUS_BOX_W).unwrap_or(0);
         event_period.max(status_period) * HEADER_SPEED_DIV
     }
 
@@ -246,11 +242,9 @@ impl GolfMatrix {
 
         // Status: cycle once if it overflows the cell, else static.
         let status_w = font.text_width(&data.status);
-        let status_frame = if status_w > HEADER_STATUS_BOX_W {
-            let period = status_w + SCROLL_GAP;
-            if half_xpos < period { half_xpos as u32 } else { 0 }
-        } else {
-            0
+        let status_frame = match overflow_period(status_w, HEADER_STATUS_BOX_W) {
+            Some(period) if half_xpos < period => half_xpos as u32,
+            _ => 0,
         };
         draw_cell(
             img,
@@ -268,15 +262,11 @@ impl GolfMatrix {
         // fit; otherwise just left-align it. Cycle once with smooth
         // wrap-around (two copies during the slide), then settle.
         let event_w = font.text_width(&data.event_name);
-        if event_w > PANEL_W as i32 {
-            let period = event_w + PANEL_W as i32;
-            if half_xpos < period {
-                let scroll_x = -half_xpos;
-                draw_text(img, font, scroll_x, bl1, Color::WHITE, &data.event_name);
-                draw_text(img, font, scroll_x + period, bl1, Color::WHITE, &data.event_name);
-            } else {
-                draw_text(img, font, 0, bl1, Color::WHITE, &data.event_name);
-            }
+        let period = event_w + PANEL_W as i32;
+        if event_w > PANEL_W as i32 && half_xpos < period {
+            let scroll_x = -half_xpos;
+            draw_text(img, font, scroll_x, bl1, Color::WHITE, &data.event_name);
+            draw_text(img, font, scroll_x + period, bl1, Color::WHITE, &data.event_name);
         } else {
             draw_text(img, font, 0, bl1, Color::WHITE, &data.event_name);
         }
@@ -375,16 +365,12 @@ fn top_to_baseline(top_y: i32, ascent: i32) -> i32 {
 
 fn score_color(score: &str) -> Color {
     let s = score.trim();
-    if let Some(rest) = s.strip_prefix('-') {
-        if rest.parse::<i32>().is_ok() {
-            return Color::new(0, 255, 0);
-        }
+    let under_par = s.strip_prefix('-').is_some_and(|rest| rest.parse::<i32>().is_ok());
+    if under_par {
+        return Color::new(0, 255, 0);
     }
     if s.starts_with('+') {
         return Color::new(255, 80, 80);
-    }
-    if s.eq_ignore_ascii_case("e") {
-        return Color::WHITE;
     }
     Color::WHITE
 }
