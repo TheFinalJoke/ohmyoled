@@ -298,35 +298,35 @@ pub enum SportSection {
     Basketball {
         run: bool,
         team_logo: crate::teams::Logo,
-        /// Render an off-season card (team crest + "OFFSEASON") instead of
-        /// skipping the slot when there's no current game or standings.
-        /// Defaults to `false` so existing configs are unchanged.
-        #[serde(default)]
-        show_offseason: bool,
+        /// Days after off-season starts to keep showing results (team crest
+        /// and "OFFSEASON" card) instead of skipping the slot. 0 skips
+        /// immediately; defaults to 7 (a week after the last game).
+        #[serde(default = "default_offseason_display_days")]
+        offseason_display_days: u64,
         #[serde(default)]
         cache_ttl_secs: Option<u64>,
     },
     Baseball {
         run: bool,
         team_logo: crate::teams::Logo,
-        #[serde(default)]
-        show_offseason: bool,
+        #[serde(default = "default_offseason_display_days")]
+        offseason_display_days: u64,
         #[serde(default)]
         cache_ttl_secs: Option<u64>,
     },
     Football {
         run: bool,
         team_logo: crate::teams::Logo,
-        #[serde(default)]
-        show_offseason: bool,
+        #[serde(default = "default_offseason_display_days")]
+        offseason_display_days: u64,
         #[serde(default)]
         cache_ttl_secs: Option<u64>,
     },
     Hockey {
         run: bool,
         team_logo: crate::teams::Logo,
-        #[serde(default)]
-        show_offseason: bool,
+        #[serde(default = "default_offseason_display_days")]
+        offseason_display_days: u64,
         #[serde(default)]
         cache_ttl_secs: Option<u64>,
     },
@@ -334,19 +334,21 @@ pub enum SportSection {
         run: bool,
         #[serde(default = "default_golf_tour")]
         tour: GolfTour,
-        /// Show an "OFFSEASON" card between tournaments instead of skipping
-        /// the slot. Defaults to `false`.
-        #[serde(default)]
-        show_offseason: bool,
+        /// Days after off-season starts to keep showing an "OFFSEASON" card
+        /// between tournaments instead of skipping the slot. 0 skips
+        /// immediately; defaults to 7.
+        #[serde(default = "default_offseason_display_days")]
+        offseason_display_days: u64,
         #[serde(default)]
         cache_ttl_secs: Option<u64>,
     },
     F1 {
         run: bool,
-        /// Show the reigning-champion / "OFFSEASON" card between seasons
-        /// instead of skipping the slot. Defaults to `false`.
-        #[serde(default)]
-        show_offseason: bool,
+        /// Days after off-season starts to keep showing the
+        /// reigning-champion / "OFFSEASON" card instead of skipping the
+        /// slot. 0 skips immediately; defaults to 7.
+        #[serde(default = "default_offseason_display_days")]
+        offseason_display_days: u64,
         #[serde(default)]
         cache_ttl_secs: Option<u64>,
     },
@@ -375,20 +377,26 @@ impl SportSection {
         }
     }
 
-    fn show_offseason(&self) -> bool {
+    fn offseason_display_days(&self) -> u64 {
         match self {
-            Self::Basketball { show_offseason, .. }
-            | Self::Baseball { show_offseason, .. }
-            | Self::Football { show_offseason, .. }
-            | Self::Hockey { show_offseason, .. }
-            | Self::Golf { show_offseason, .. }
-            | Self::F1 { show_offseason, .. } => *show_offseason,
+            Self::Basketball { offseason_display_days, .. }
+            | Self::Baseball { offseason_display_days, .. }
+            | Self::Football { offseason_display_days, .. }
+            | Self::Hockey { offseason_display_days, .. }
+            | Self::Golf { offseason_display_days, .. }
+            | Self::F1 { offseason_display_days, .. } => *offseason_display_days,
         }
     }
 }
 
 fn default_golf_tour() -> GolfTour {
     GolfTour::Pga
+}
+
+/// Default for `offseason_display_days` on every sport/golf/f1 section — a
+/// week after the last game/tournament/race before the slot goes fully quiet.
+fn default_offseason_display_days() -> u64 {
+    7
 }
 
 /// Build the active `Vec<Box<dyn DynModule>>` from a parsed config.
@@ -671,26 +679,26 @@ async fn build_stock(s: &StockSection) -> Result<Box<dyn DynModule>, String> {
 
 async fn build_sport(s: &SportSection) -> Result<Box<dyn DynModule>, String> {
     let ttl = s.cache_ttl_secs();
-    let show_offseason = s.show_offseason();
+    let offseason_days = s.offseason_display_days();
     match s {
         SportSection::Basketball { team_logo, .. } => {
-            build_team_sport(SportKind::Basketball, team_logo, show_offseason, ttl).await
+            build_team_sport(SportKind::Basketball, team_logo, offseason_days, ttl).await
         }
         SportSection::Baseball { team_logo, .. } => {
-            build_team_sport(SportKind::Baseball, team_logo, show_offseason, ttl).await
+            build_team_sport(SportKind::Baseball, team_logo, offseason_days, ttl).await
         }
         SportSection::Football { team_logo, .. } => {
-            build_team_sport(SportKind::Football, team_logo, show_offseason, ttl).await
+            build_team_sport(SportKind::Football, team_logo, offseason_days, ttl).await
         }
         SportSection::Hockey { team_logo, .. } => {
-            build_team_sport(SportKind::Hockey, team_logo, show_offseason, ttl).await
+            build_team_sport(SportKind::Hockey, team_logo, offseason_days, ttl).await
         }
         SportSection::Golf { tour, .. } => {
             let collector = GolfCollector::from_espn(*tour);
             let renderer = GolfMatrix::new_async()
                 .await
                 .map_err(|e| format!("golf fonts: {e}"))?
-                .with_offseason(show_offseason);
+                .with_offseason_days(offseason_days);
             Ok(module_with_ttl(collector, renderer, ttl))
         }
         SportSection::F1 { .. } => {
@@ -698,7 +706,7 @@ async fn build_sport(s: &SportSection) -> Result<Box<dyn DynModule>, String> {
             let renderer = F1Matrix::new_async()
                 .await
                 .map_err(|e| format!("f1 fonts: {e}"))?
-                .with_offseason(show_offseason);
+                .with_offseason_days(offseason_days);
             Ok(module_with_ttl(collector, renderer, ttl))
         }
     }
@@ -856,7 +864,7 @@ fn team_sport_collector(kind: SportKind, team_logo: &crate::teams::Logo) -> Spor
 async fn build_team_sport(
     kind: SportKind,
     team_logo: &crate::teams::Logo,
-    show_offseason: bool,
+    offseason_display_days: u64,
     cache_ttl_secs: Option<u64>,
 ) -> Result<Box<dyn DynModule>, String> {
     let collector = team_sport_collector(kind, team_logo);
@@ -866,7 +874,7 @@ async fn build_team_sport(
     let renderer = SportMatrix::new_async()
         .await
         .map_err(|e| format!("sport fonts: {e}"))?
-        .with_offseason(show_offseason, Some(team_logo.url.clone()));
+        .with_offseason_days(offseason_display_days, Some(team_logo.url.clone()));
     Ok(module_with_ttl(collector, renderer, cache_ttl_secs))
 }
 
@@ -1143,19 +1151,19 @@ pub async fn build_eink(cfg: &RegistryConfig, dims: (u32, u32)) -> Vec<Box<dyn D
 /// the LED [`build_sport`].
 async fn build_eink_sport(s: &SportSection, dims: (u32, u32)) -> Result<Box<dyn DynEinkModule>, String> {
     let ttl = s.cache_ttl_secs();
-    let show_offseason = s.show_offseason();
+    let offseason_days = s.offseason_display_days();
     match s {
         SportSection::Basketball { team_logo, .. } => {
-            build_eink_team_sport(SportKind::Basketball, team_logo, show_offseason, ttl, dims).await
+            build_eink_team_sport(SportKind::Basketball, team_logo, offseason_days, ttl, dims).await
         }
         SportSection::Baseball { team_logo, .. } => {
-            build_eink_team_sport(SportKind::Baseball, team_logo, show_offseason, ttl, dims).await
+            build_eink_team_sport(SportKind::Baseball, team_logo, offseason_days, ttl, dims).await
         }
         SportSection::Football { team_logo, .. } => {
-            build_eink_team_sport(SportKind::Football, team_logo, show_offseason, ttl, dims).await
+            build_eink_team_sport(SportKind::Football, team_logo, offseason_days, ttl, dims).await
         }
         SportSection::Hockey { team_logo, .. } => {
-            build_eink_team_sport(SportKind::Hockey, team_logo, show_offseason, ttl, dims).await
+            build_eink_team_sport(SportKind::Hockey, team_logo, offseason_days, ttl, dims).await
         }
         SportSection::Golf { tour, .. } => {
             let collector = GolfCollector::from_espn(*tour);
@@ -1163,7 +1171,7 @@ async fn build_eink_sport(s: &SportSection, dims: (u32, u32)) -> Result<Box<dyn 
                 .await
                 .map_err(|e| format!("eink golf fonts: {e}"))?
                 .with_tour(*tour)
-                .with_offseason(show_offseason);
+                .with_offseason_days(offseason_days);
             Ok(eink_module_with_ttl(collector, renderer, ttl))
         }
         SportSection::F1 { .. } => {
@@ -1171,7 +1179,7 @@ async fn build_eink_sport(s: &SportSection, dims: (u32, u32)) -> Result<Box<dyn 
             let renderer = EinkF1Matrix::new_async(dims)
                 .await
                 .map_err(|e| format!("eink f1 fonts: {e}"))?
-                .with_offseason(show_offseason);
+                .with_offseason_days(offseason_days);
             Ok(eink_module_with_ttl(collector, renderer, ttl))
         }
     }
@@ -1180,7 +1188,7 @@ async fn build_eink_sport(s: &SportSection, dims: (u32, u32)) -> Result<Box<dyn 
 async fn build_eink_team_sport(
     kind: SportKind,
     team_logo: &crate::teams::Logo,
-    show_offseason: bool,
+    offseason_display_days: u64,
     cache_ttl_secs: Option<u64>,
     dims: (u32, u32),
 ) -> Result<Box<dyn DynEinkModule>, String> {
@@ -1188,7 +1196,7 @@ async fn build_eink_team_sport(
     let renderer = EinkSportMatrix::new_async(dims)
         .await
         .map_err(|e| format!("eink sport fonts: {e}"))?
-        .with_offseason(show_offseason, Some(team_logo.url.clone()));
+        .with_offseason_days(offseason_display_days, Some(team_logo.url.clone()));
     Ok(eink_module_with_ttl(collector, renderer, cache_ttl_secs))
 }
 

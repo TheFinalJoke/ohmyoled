@@ -168,11 +168,18 @@ impl EinkHassMatrix {
                 let hi_v = data.history.iter().map(|s| s.value).fold(f64::NEG_INFINITY, f64::max);
                 let gy = cur_base + m + self.foot.height();
                 let gh = hi - gy - m - self.foot.height();
-                let gx = m + self.foot.text_width(&format!("{hi_v:.0}")) + m / 2;
+                // Size the sparkline's left gutter off whichever of the two
+                // y-axis labels is wider — using only the top label here would
+                // let a wider bottom label (e.g. a negative low, "-45" vs "3")
+                // overlap the plot's left edge.
+                let hi_label = format!("{hi_v:.0}");
+                let lo_label = format!("{lo:.0}");
+                let label_w = self.foot.text_width(&hi_label).max(self.foot.text_width(&lo_label));
+                let gx = m + label_w + m / 2;
                 let gw = wi - m - gx;
                 if lo.is_finite() {
-                    draw_text(&mut img, &self.foot, m, gy + self.foot.ascent(), fg, &format!("{hi_v:.0}"));
-                    draw_text(&mut img, &self.foot, m, gy + gh - self.foot.height() + self.foot.ascent(), fg, &format!("{lo:.0}"));
+                    draw_text(&mut img, &self.foot, m, gy + self.foot.ascent(), fg, &hi_label);
+                    draw_text(&mut img, &self.foot, m, gy + gh - self.foot.height() + self.foot.ascent(), fg, &lo_label);
                 }
                 let series: Vec<f32> = data.history.iter().map(|s| s.value as f32).collect();
                 sparkline(&mut img, gx, gy, gw, gh, &series, fg);
@@ -252,6 +259,31 @@ mod tests {
         assert_eq!(img.dimensions(), (800, 480));
         let lit = img.pixels().filter(|p| p.0 != [0, 0, 0]).count();
         assert!(lit > 200, "expected a populated entity, got {lit} lit px");
+    }
+
+    #[test]
+    fn wide_negative_low_label_does_not_break_graph_layout() {
+        // Regression: the sparkline's left gutter was sized using only the
+        // high label's width, so a wider low label (e.g. a negative
+        // temperature) could overlap the plot's left edge. Exercise exactly
+        // that shape and sanity-check the frame still renders cleanly.
+        let r = EinkHassMatrix::with_fonts(repo_fonts(), disp(HassDisplayMode::Graph, None), (800, 480)).unwrap();
+        let now = Utc::now();
+        let history = vec![
+            HassSample { at: now - chrono::Duration::minutes(10), value: -45.0 },
+            HassSample { at: now - chrono::Duration::minutes(5), value: 3.0 },
+            HassSample { at: now, value: 1.0 },
+        ];
+        let e = HassEntity {
+            state: "1.0".into(),
+            unit: Some("F".into()),
+            label: "Outdoor Temp".into(),
+            last_changed: now,
+            history,
+        };
+        let img = r.frame(&e, 800, 480);
+        let lit = img.pixels().filter(|p| p.0 != [0, 0, 0]).count();
+        assert!(lit > 200, "expected a populated graph, got {lit} lit px");
     }
 
     #[test]

@@ -19,8 +19,10 @@
 //! `/tmp`) so a restart is network-free — team badges never change.
 //!
 //! Middle-line color: green ⇐ home winning, red ⇐ home losing, white ⇐ tied
-//! or scheduled. Off-season is skipped by default; set `show_offseason: true`
-//! to draw a team-crest "OFFSEASON" card instead.
+//! or scheduled. Off-season draws a team-crest "OFFSEASON" card for
+//! `offseason_display_days` days (default 7) after the last game, then the
+//! slot is skipped entirely so the scheduler advances. Set the days to 0 to
+//! skip it immediately, like the old `show_offseason: false`.
 //!
 //! # Config
 //!
@@ -32,8 +34,9 @@
 //! ```yaml
 //! sport:
 //!   - run: true
-//!     sport: basketball        # basketball | baseball | football | hockey
-//!     show_offseason: false    # true ⇒ draw a crest "OFFSEASON" card off-season
+//!     sport: basketball          # basketball | baseball | football | hockey
+//!     offseason_display_days: 7  # days to show the crest "OFFSEASON" card after
+//!                                 # the last game before going fully quiet; 0 = never
 //!     team_logo:
 //!       name: "Boston Celtics"
 //!       shorthand: BOS
@@ -55,6 +58,7 @@
 //! standings endpoints. No API key required. Team identity is resolved
 //! once via `/teams/{abbreviation}` and cached for the process lifetime.
 
+use crate::api::collector::within_offseason_window;
 use crate::api::http::shared_client;
 use crate::api::sport::model::{GameStatus, HomeOrAway, NextGame, SportData, TeamSide};
 use crate::matrix::cells::draw_text_in_window;
@@ -105,9 +109,10 @@ pub struct SportMatrix {
     body_font: Font,
     big_font: Font,
     logo_cache: HashMap<String, RgbImage>,
-    /// When `true`, off-season renders a team-crest + "OFFSEASON" card; when
-    /// `false` (the default) the slot is skipped so the scheduler advances.
-    show_offseason: bool,
+    /// Days after off-season starts to keep rendering the team-crest +
+    /// "OFFSEASON" card; once `SportData::offseason_days_at` exceeds this,
+    /// the slot is skipped so the scheduler advances. 0 skips immediately.
+    offseason_display_days: u64,
     /// Badge URL to fetch for the off-season card. Off-season payloads carry no
     /// game (so no per-side `logo_url`), so the configured team badge is plumbed
     /// in here and fetched on demand into [`Self::logo_cache`].
@@ -128,7 +133,7 @@ impl SportMatrix {
             body_font: Font::load_ttf(&paths.body, 8.0)?,
             big_font: Font::load_ttf(&paths.big, 14.0)?,
             logo_cache: HashMap::new(),
-            show_offseason: false,
+            offseason_display_days: 7,
             offseason_logo_url: None,
         })
     }
@@ -139,10 +144,11 @@ impl SportMatrix {
             .map_err(|e| format!("font load task panicked: {e}"))?
     }
 
-    /// Enable (or disable) the off-season card and supply the team badge URL it
-    /// draws. Builder-style so the registry can chain it onto `new_async`.
-    pub fn with_offseason(mut self, show: bool, logo_url: Option<String>) -> Self {
-        self.show_offseason = show;
+    /// Set how many days the off-season card stays up and supply the team
+    /// badge URL it draws. Builder-style so the registry can chain it onto
+    /// `new_async`.
+    pub fn with_offseason_days(mut self, days: u64, logo_url: Option<String>) -> Self {
+        self.offseason_display_days = days;
         self.offseason_logo_url = logo_url;
         self
     }
@@ -202,15 +208,21 @@ impl Renderer for SportMatrix {
         matrix.clear();
 
         if data.is_offseason() {
-            // No upcoming game and no standings to display. Either draw the
-            // opt-in off-season card (team crest + "OFFSEASON") or skip the
-            // slot so the scheduler moves to the next module.
-            if self.show_offseason {
+            // Within the configured window since the last game: draw the
+            // team-crest "OFFSEASON" card. Past it (or days=0): skip the slot
+            // so the scheduler moves to the next module.
+            let days = data.offseason_days_at(Local::now());
+            if within_offseason_window(days, self.offseason_display_days) {
                 self.ensure_offseason_logo(data).await;
                 let img = self.draw_offseason(data);
                 matrix.set_image(&img, 0, 0);
                 tokio::time::sleep(OFFSEASON_DWELL).await;
                 matrix.clear();
+            } else {
+                // The scheduler has no pacing of its own — every module's own
+                // sleep before returning is what keeps it from spinning.
+                // Skipping it here would busy-loop for the rest of the season.
+                tokio::time::sleep(self.cycle_duration()).await;
             }
             return Ok(());
         }
@@ -642,6 +654,7 @@ mod tests {
             record: "56-26".into(),
             next_game,
             standings,
+            offseason_since: if with_game { None } else { Some(Local::now()) },
         }
     }
 

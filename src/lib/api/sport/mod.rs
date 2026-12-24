@@ -1,10 +1,12 @@
 //! Sport collector — currently ESPN's free unofficial API, structured to take
 //! more providers (e.g. league-official APIs) if rate limits become an issue.
 
-use crate::api::collector::Collector;
+use crate::api::collector::{stamp_offseason_since, Collector};
 use crate::api::error::ApiError;
 use async_trait::async_trait;
+use chrono::Local;
 use std::time::Duration;
+use tokio::sync::Mutex;
 
 pub mod espn;
 pub mod model;
@@ -32,6 +34,7 @@ impl SportSource {
 pub struct SportCollector {
     source: SportSource,
     refresh: Duration,
+    offseason_since: Mutex<Option<chrono::DateTime<Local>>>,
 }
 
 impl SportCollector {
@@ -41,6 +44,7 @@ impl SportCollector {
             // Game state changes minute-by-minute when in progress; 60s gives
             // near-real-time updates without abusing the free endpoint.
             refresh: Duration::from_secs(60),
+            offseason_since: Mutex::new(None),
         }
     }
 
@@ -62,6 +66,10 @@ impl Collector for SportCollector {
     }
 
     async fn poll(&self) -> Result<SportData, ApiError> {
-        self.source.poll().await
+        let mut data = self.source.poll().await?;
+        let now = Local::now();
+        data.offseason_since =
+            stamp_offseason_since(&self.offseason_since, data.is_offseason_at(now), now).await;
+        Ok(data)
     }
 }

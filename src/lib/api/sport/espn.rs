@@ -393,6 +393,8 @@ fn normalize(
         record,
         next_game,
         standings: standings_entries,
+        // Stamped by `SportCollector::poll` after this returns.
+        offseason_since: None,
     })
 }
 

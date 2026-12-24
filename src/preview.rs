@@ -483,6 +483,7 @@ async fn preview_eink_sport(display: &mut EinkDisplay, fonts: &Path) -> Result<(
             playoff_note: Some("EAST 1ST ROUND - Game 5 · Series tied 2-2".into()),
         }),
         standings,
+        offseason_since: None,
     };
     let offseason = SportData {
         api: SportApiSource::Espn,
@@ -491,6 +492,7 @@ async fn preview_eink_sport(display: &mut EinkDisplay, fonts: &Path) -> Result<(
         record: "—".into(),
         next_game: None,
         standings: vec![],
+        offseason_since: Some(Local::now()),
     };
     let mut toggle = false;
     loop {
@@ -515,8 +517,20 @@ async fn preview_eink_golf(display: &mut EinkDisplay, fonts: &Path) -> Result<()
     .enumerate()
     .map(|(i, (n, s))| LeaderboardEntry { position: i as u32 + 1, player_short: (*n).into(), score: (*s).into() })
     .collect();
-    let live = GolfData { tour: GolfTour::Pga, event_name: "The Masters".into(), status: "Round 3".into(), leaderboard: board };
-    let offseason = GolfData { tour: GolfTour::Pga, event_name: "Next: Players Championship".into(), status: String::new(), leaderboard: vec![] };
+    let live = GolfData {
+        tour: GolfTour::Pga,
+        event_name: "The Masters".into(),
+        status: "Round 3".into(),
+        leaderboard: board,
+        offseason_since: None,
+    };
+    let offseason = GolfData {
+        tour: GolfTour::Pga,
+        event_name: "Next: Players Championship".into(),
+        status: String::new(),
+        leaderboard: vec![],
+        offseason_since: Some(Local::now()),
+    };
     let mut toggle = false;
     loop {
         let data = if toggle { &offseason } else { &live };
@@ -550,7 +564,12 @@ async fn preview_eink_f1(display: &mut EinkDisplay, fonts: &Path) -> Result<(), 
         ("Singapore Grand Prix", "Marina Bay Street Circuit"),
         ("São Paulo Grand Prix", "Autódromo José Carlos Pace"),
     ];
-    let offseason = F1Data { season: "2025".into(), next_race: None, standings: standings.clone() };
+    let offseason = F1Data {
+        season: "2025".into(),
+        next_race: None,
+        standings: standings.clone(),
+        offseason_since: Some(Local::now()),
+    };
     let mut i = 0usize;
     loop {
         let (name, circuit) = circuits[i % circuits.len()];
@@ -563,6 +582,7 @@ async fn preview_eink_f1(display: &mut EinkDisplay, fonts: &Path) -> Result<(), 
                 start: Local::now() + ChDuration::days(3) + ChDuration::hours(4),
             }),
             standings: standings.clone(),
+            offseason_since: None,
         };
         // Show each circuit, then the off-season screen between circuits.
         for data in [&in_season, &offseason] {
@@ -676,7 +696,7 @@ async fn preview_sport(matrix: &mut RGBMatrix, fonts: &Path) -> Result<(), Strin
         big: fonts.join("04b24.otf"),
     })
     .await?
-    .with_offseason(true, Some("https://a.espncdn.com/i/teamlogos/nba/500/bos.png".into()));
+    .with_offseason_days(7, Some("https://a.espncdn.com/i/teamlogos/nba/500/bos.png".into()));
     let data = SportData {
         api: SportApiSource::Espn,
         sport: SportKind::Basketball,
@@ -706,11 +726,13 @@ async fn preview_sport(matrix: &mut RGBMatrix, fonts: &Path) -> Result<(), Strin
                 team_name: format!("Team{i}"),
             })
             .collect(),
+        offseason_since: None,
     };
     // Off-season variant: no current game + no standings → the crest card.
     let offseason = SportData {
         next_game: None,
         standings: vec![],
+        offseason_since: Some(Local::now()),
         ..data.clone()
     };
     // Alternate so the scoreboard and the off-season card both get airtime.
@@ -727,7 +749,7 @@ async fn preview_golf(matrix: &mut RGBMatrix, fonts: &Path) -> Result<(), String
         body: fonts.join("04B_03B_.TTF"),
     })
     .await?
-    .with_offseason(true);
+    .with_offseason_days(7);
     let data = GolfData {
         tour: GolfTour::Pga,
         event_name: "Masters Tournament".into(),
@@ -739,9 +761,10 @@ async fn preview_golf(matrix: &mut RGBMatrix, fonts: &Path) -> Result<(), String
             LeaderboardEntry { position: 4, player_short: "SPIETH".into(),    score: "-4".into()  },
             LeaderboardEntry { position: 5, player_short: "CANTLAY".into(),   score: "-3".into()  },
         ],
+        offseason_since: None,
     };
     // Off-season variant: empty leaderboard → the "OFFSEASON" card.
-    let offseason = GolfData { leaderboard: vec![], ..data.clone() };
+    let offseason = GolfData { leaderboard: vec![], offseason_since: Some(Local::now()), ..data.clone() };
     let mut toggle = false;
     loop {
         let d = if toggle { &offseason } else { &data };
@@ -755,7 +778,7 @@ async fn preview_f1(matrix: &mut RGBMatrix, fonts: &Path) -> Result<(), String> 
         body: fonts.join("04B_03B_.TTF"),
     })
     .await?
-    .with_offseason(true);
+    .with_offseason_days(7);
     let data = F1Data {
         season: "2026".into(),
         next_race: Some(NextRace {
@@ -771,9 +794,10 @@ async fn preview_f1(matrix: &mut RGBMatrix, fonts: &Path) -> Result<(), String> 
             DriverStanding { position: 4, code: "RUS".into(), family_name: "Russell".into(),    points: 118.0 },
             DriverStanding { position: 5, code: "HAM".into(), family_name: "Hamilton".into(),   points: 99.0  },
         ],
+        offseason_since: None,
     };
     // Off-season variant: no current race → the reigning-champion banner.
-    let offseason = F1Data { next_race: None, ..data.clone() };
+    let offseason = F1Data { next_race: None, offseason_since: Some(Local::now()), ..data.clone() };
     let mut toggle = false;
     loop {
         let d = if toggle { &offseason } else { &data };

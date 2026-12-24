@@ -15,8 +15,9 @@
 //! ```
 //!
 //! Podium colors: gold / silver / bronze. The header band is F1 red.
-//! Off-season is skipped by default; set `show_offseason: true` to draw the
-//! reigning-champion banner (or an "OFFSEASON" card) for ~20s between seasons.
+//! Off-season draws the reigning-champion banner (or an "OFFSEASON" card) for
+//! ~20s, for `offseason_display_days` days (default 7) after the last race,
+//! then the slot is skipped entirely. Set the days to 0 to skip it immediately.
 //!
 //! # Config
 //!
@@ -27,7 +28,8 @@
 //! sport:
 //!   - run: true
 //!     sport: f1
-//!     show_offseason: false    # true ⇒ draw the champion/"OFFSEASON" card
+//!     offseason_display_days: 7  # days to show the champion/"OFFSEASON" card
+//!                                 # after the last race before going fully quiet
 //! ```
 //!
 //! # Data source
@@ -36,6 +38,7 @@
 //! free `api.jolpi.ca` Ergast-compatible endpoint: `current/next.json` for
 //! the upcoming race and `current/driverStandings.json` for points.
 
+use crate::api::collector::within_offseason_window;
 use crate::api::f1::{DriverStanding, F1Data};
 use crate::matrix::cells::draw_text_in_window;
 use crate::matrix::error::RenderError;
@@ -152,10 +155,9 @@ impl Default for F1Fonts {
 
 pub struct F1Matrix {
     body_font: Font,
-    /// When `true`, the between-seasons slot shows the champion banner (or an
-    /// "OFFSEASON" card when standings are unavailable); when `false` (the
-    /// default) the slot is skipped.
-    show_offseason: bool,
+    /// Days after off-season starts to keep showing the champion banner (or
+    /// "OFFSEASON" card); past this, the slot is skipped. 0 skips immediately.
+    offseason_display_days: u64,
 }
 
 impl F1Matrix {
@@ -170,7 +172,7 @@ impl F1Matrix {
     pub fn with_fonts(paths: F1Fonts) -> Result<Self, String> {
         Ok(Self {
             body_font: Font::load_ttf(&paths.body, 8.0)?,
-            show_offseason: false,
+            offseason_display_days: 7,
         })
     }
 
@@ -180,10 +182,10 @@ impl F1Matrix {
             .map_err(|e| format!("font load task panicked: {e}"))?
     }
 
-    /// Enable (or disable) the between-seasons card. Builder-style for the
-    /// registry.
-    pub fn with_offseason(mut self, show: bool) -> Self {
-        self.show_offseason = show;
+    /// Set how many days the between-seasons card stays up. Builder-style for
+    /// the registry.
+    pub fn with_offseason_days(mut self, days: u64) -> Self {
+        self.offseason_display_days = days;
         self
     }
 }
@@ -209,11 +211,12 @@ impl Renderer for F1Matrix {
     async fn render(&mut self, matrix: &mut RGBMatrix, data: &F1Data) -> Result<(), RenderError> {
         matrix.clear();
         if data.is_offseason() {
-            // Between seasons. Opt-in only: if we have standings, the leader is
-            // the outgoing world champion — show a static banner; otherwise show
-            // a plain "OFFSEASON" card. With the flag off, skip the slot so the
-            // scheduler advances.
-            if self.show_offseason {
+            // Within the configured window since the last race: if we have
+            // standings, the leader is the outgoing world champion — show a
+            // static banner; otherwise show a plain "OFFSEASON" card. Past the
+            // window (or days=0): skip the slot so the scheduler advances.
+            let days = data.offseason_days_at(Local::now());
+            if within_offseason_window(days, self.offseason_display_days) {
                 let img = match data.standings.first() {
                     Some(champ) => self.draw_champion(data, champ),
                     None => self.draw_offseason(data),
@@ -221,6 +224,11 @@ impl Renderer for F1Matrix {
                 matrix.set_image(&img, 0, 0);
                 tokio::time::sleep(Duration::from_secs(20)).await;
                 matrix.clear();
+            } else {
+                // The scheduler has no pacing of its own — every module's own
+                // sleep before returning is what keeps it from spinning.
+                // Skipping it here would busy-loop for the rest of the season.
+                tokio::time::sleep(self.cycle_duration()).await;
             }
             return Ok(());
         }
@@ -516,6 +524,7 @@ mod tests {
                     points: (200.0 - (i as f32 * 15.0)).max(0.0),
                 })
                 .collect(),
+            offseason_since: if with_race { None } else { Some(Local::now()) },
         }
     }
 

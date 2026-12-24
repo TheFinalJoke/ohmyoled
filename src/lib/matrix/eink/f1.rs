@@ -22,6 +22,7 @@
 //!
 //! Data source: Jolpica/Ergast (same collector as the LED tile).
 
+use crate::api::collector::within_offseason_window;
 use crate::api::f1::{F1Data, NextRace};
 use crate::matrix::eink::layout::{
     badge, badge_width, center_text, fit_text, header_band, margin, right_text, scaled_px,
@@ -66,9 +67,10 @@ pub struct EinkF1Matrix {
     label: Font,
     countdown: Font,
     row: Font,
-    /// When `true`, the between-seasons slot renders the champion / "OFF-SEASON"
-    /// card; when `false` (the default) the tile yields its slot (no repaint).
-    show_offseason: bool,
+    /// Days after off-season starts to keep rendering the champion /
+    /// "OFF-SEASON" card; past this, the tile yields its slot (no repaint).
+    /// 0 yields immediately.
+    offseason_display_days: u64,
 }
 
 impl EinkF1Matrix {
@@ -88,7 +90,7 @@ impl EinkF1Matrix {
             label: Font::load_ttf(&paths.body, scaled_px(22.0, h))?,
             countdown: Font::load_ttf(&paths.body, scaled_px(58.0, h))?,
             row: Font::load_ttf(&paths.body, scaled_px(24.0, h))?,
-            show_offseason: false,
+            offseason_display_days: 7,
         })
     }
 
@@ -98,10 +100,10 @@ impl EinkF1Matrix {
             .map_err(|e| format!("font load task panicked: {e}"))?
     }
 
-    /// Enable (or disable) the between-seasons card. Builder-style for the
-    /// registry.
-    pub fn with_offseason(mut self, show: bool) -> Self {
-        self.show_offseason = show;
+    /// Set how many days the between-seasons card stays up. Builder-style for
+    /// the registry.
+    pub fn with_offseason_days(mut self, days: u64) -> Self {
+        self.offseason_display_days = days;
         self
     }
 
@@ -228,8 +230,14 @@ impl EinkRenderer for EinkF1Matrix {
     }
 
     async fn render(&mut self, display: &mut EinkDisplay, data: &F1Data) -> Result<(), RenderError> {
-        // Off-season + opted out: don't repaint — yield the slot.
-        if data.is_offseason() && !self.show_offseason {
+        // Off-season and past the configured display window (or days=0):
+        // don't repaint — yield the slot.
+        let days = data.offseason_days_at(Local::now());
+        if data.is_offseason() && !within_offseason_window(days, self.offseason_display_days) {
+            // `run_eink` has no pacing of its own — every module's own sleep
+            // before returning is what keeps the scheduler from spinning.
+            // Skipping it here would busy-loop for the entire off-season.
+            tokio::time::sleep(self.cycle_duration()).await;
             return Ok(());
         }
         let img = self.frame(data, Local::now(), display.width(), display.height());
@@ -273,6 +281,7 @@ mod tests {
                 start: Local::now() + ChDuration::days(3),
             }),
             standings: standings(),
+            offseason_since: None,
         }
     }
 
@@ -288,7 +297,12 @@ mod tests {
     #[test]
     fn offseason_renders_champion() {
         let r = EinkF1Matrix::with_fonts(repo_fonts(), (800, 480)).unwrap();
-        let off = F1Data { season: "2025".into(), next_race: None, standings: standings() };
+        let off = F1Data {
+            season: "2025".into(),
+            next_race: None,
+            standings: standings(),
+            offseason_since: Some(Local::now()),
+        };
         assert!(off.is_offseason());
         let img = r.frame(&off, Local::now(), 800, 480);
         let lit = img.pixels().filter(|p| p.0 != [0, 0, 0]).count();

@@ -317,20 +317,22 @@ sport:
   - run: true
     sport: golf
     tour: pga                      # pga | lpga | champions | korn | liv
-    show_offseason: true           # optional; default false
+    offseason_display_days: 7      # optional; default 7
   - run: true
     sport: f1
-    show_offseason: true           # optional; default false
+    offseason_display_days: 7      # optional; default 7
 ```
 
 Multiple entries rotate through together — basketball + hockey + golf +
 F1 in one display sequence is exactly the YAML above.
 
-Every sport entry accepts an optional **`show_offseason`** (bool, default
-`false`). When `false` the tile is skipped between seasons so the panel
-moves straight to the next module. Set it to `true` to draw an off-season
-card instead — the team crest + `OFFSEASON` for team sports, an
-`OFFSEASON` banner for golf, and the reigning-champion banner for F1.
+Every sport entry accepts an optional **`offseason_display_days`** (integer,
+default `7`). For this many days after the last game/tournament/race, the
+tile draws an off-season card instead of its normal content — the team
+crest + `OFFSEASON` for team sports, an `OFFSEASON` banner for golf, and
+the reigning-champion banner for F1. After that window, the tile is
+skipped so the panel moves straight to the next module. Set it to `0` to
+skip immediately, matching the old `show_offseason: false` behavior.
 
 #### Team sports (basketball / baseball / football / hockey)
 
@@ -341,7 +343,7 @@ card instead — the team crest + `OFFSEASON` for team sports, an
 | `team_logo.sport`      | enum   | Must match the entry's `sport` field.                                |
 | `team_logo.url`        | string | Logo image URL — fetched on first render and cached.                 |
 | `team_logo.sportsdb_leagueid`, `apisportsid`, `sportsdbid`, `sportsipyid` | int | Legacy IDs from the Python era. Kept for config compatibility; not all are still used by Rust. |
-| `show_offseason`       | bool   | Optional (default `false`). Draw a crest + `OFFSEASON` card off-season instead of skipping the slot. |
+| `offseason_display_days` | int  | Optional (default `7`). Days after the last game to draw a crest + `OFFSEASON` card before skipping the slot. `0` = skip immediately. |
 
 Layout: scrolling home/away names on top, logos + score in the middle,
 scrolling division standings on the bottom. Middle-line color: green ⇐
@@ -355,8 +357,8 @@ Data source: ESPN's public scoreboard + standings endpoints
 ```yaml
 - run: true
   sport: golf
-  tour: pga              # optional; default: pga
-  show_offseason: true   # optional; default: false
+  tour: pga                      # optional; default: pga
+  offseason_display_days: 7      # optional; default: 7
 ```
 
 | `tour` value | What it shows               |
@@ -367,23 +369,25 @@ Data source: ESPN's public scoreboard + standings endpoints
 | `korn`       | Korn Ferry Tour             |
 | `liv`        | LIV Golf                    |
 
-Top 5 only. Off-season is skipped unless `show_offseason: true`, which
-draws an `OFFSEASON` card. Score colors: red ⇐ under par, white ⇐ even,
-yellow ⇐ over par. Data source: ESPN.
+Top 5 only. For `offseason_display_days` days after the last tournament
+(default 7), off-season draws an `OFFSEASON` card; set it to `0` to skip
+immediately. Score colors: red ⇐ under par, white ⇐ even, yellow ⇐ over
+par. Data source: ESPN.
 
 #### Formula 1
 
 ```yaml
 - run: true
   sport: f1
-  show_offseason: true   # optional; default: false
+  offseason_display_days: 7      # optional; default: 7
 ```
 
 Header shows the next race + circuit + date; below it, a
 gold/silver/bronze podium of the top 3 in the constructor standings plus
-a scrolling tail with positions 4–10. Off-season is skipped unless
-`show_offseason: true`, which draws the reigning-champion banner (or an
-`OFFSEASON` card when standings are unavailable).
+a scrolling tail with positions 4–10. For `offseason_display_days` days
+after the last race (default 7), off-season draws the reigning-champion
+banner (or an `OFFSEASON` card when standings are unavailable); set it to
+`0` to skip immediately.
 
 Data source: <https://api.jolpi.ca> (Ergast-compatible). Two parallel
 requests per refresh: `current/next.json` + `current/driverStandings.json`.

@@ -164,7 +164,7 @@ fn normalize(next: RaceTableResponse, stand: StandingsResponse) -> F1Data {
         })
         .unwrap_or_default();
 
-    F1Data { season, next_race, standings }
+    F1Data { season, next_race, standings, offseason_since: None }
 }
 
 #[cfg(test)]

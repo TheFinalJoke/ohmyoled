@@ -22,6 +22,7 @@
 //!
 //! Data source: ESPN golf (same collector as the LED tile).
 
+use crate::api::collector::within_offseason_window;
 use crate::api::golf::{GolfData, GolfTour};
 use crate::matrix::eink::layout::{
     badge, badge_width, fit_text, header_band, margin, right_text, scaled_px,
@@ -29,6 +30,7 @@ use crate::matrix::eink::layout::{
 use crate::matrix::eink_renderer::EinkRenderer;
 use crate::matrix::error::RenderError;
 use async_trait::async_trait;
+use chrono::Local;
 use image::RgbImage;
 use ohmyoled_matrix::graphics::{draw_text, Font};
 use ohmyoled_matrix::{Color, EinkDisplay};
@@ -57,9 +59,9 @@ pub struct EinkGolfMatrix {
     event: Font,
     row: Font,
     tour: GolfTour,
-    /// When `true`, off-season renders an "OFF-SEASON" card; when `false` (the
-    /// default) the tile yields its slot (no repaint).
-    show_offseason: bool,
+    /// Days after off-season starts to keep rendering an "OFF-SEASON" card;
+    /// past this, the tile yields its slot (no repaint). 0 yields immediately.
+    offseason_display_days: u64,
 }
 
 impl EinkGolfMatrix {
@@ -78,7 +80,7 @@ impl EinkGolfMatrix {
             event: Font::load_ttf(&paths.body, scaled_px(32.0, h))?,
             row: Font::load_ttf(&paths.body, scaled_px(24.0, h))?,
             tour: GolfTour::Pga,
-            show_offseason: false,
+            offseason_display_days: 7,
         })
     }
 
@@ -94,9 +96,10 @@ impl EinkGolfMatrix {
         self
     }
 
-    /// Enable (or disable) the off-season card. Builder-style for the registry.
-    pub fn with_offseason(mut self, show: bool) -> Self {
-        self.show_offseason = show;
+    /// Set how many days the off-season card stays up. Builder-style for the
+    /// registry.
+    pub fn with_offseason_days(mut self, days: u64) -> Self {
+        self.offseason_display_days = days;
         self
     }
 
@@ -169,8 +172,14 @@ impl EinkRenderer for EinkGolfMatrix {
     }
 
     async fn render(&mut self, display: &mut EinkDisplay, data: &GolfData) -> Result<(), RenderError> {
-        // Off-season + opted out: don't repaint — yield the slot.
-        if data.is_offseason() && !self.show_offseason {
+        // Off-season and past the configured display window (or days=0):
+        // don't repaint — yield the slot.
+        let days = data.offseason_days_at(Local::now());
+        if data.is_offseason() && !within_offseason_window(days, self.offseason_display_days) {
+            // `run_eink` has no pacing of its own — every module's own sleep
+            // before returning is what keeps the scheduler from spinning.
+            // Skipping it here would busy-loop for the entire off-season.
+            tokio::time::sleep(self.cycle_duration()).await;
             return Ok(());
         }
         let img = self.frame(data, display.width(), display.height());
@@ -210,6 +219,7 @@ mod tests {
                 entry(4, "C. Morikawa", "E"),
                 entry(5, "T. Finau", "+3"),
             ],
+            offseason_since: None,
         }
     }
 
@@ -230,6 +240,7 @@ mod tests {
             event_name: "Next: Players Championship".into(),
             status: String::new(),
             leaderboard: vec![],
+            offseason_since: Some(Local::now()),
         };
         assert!(off.is_offseason());
         let img = r.frame(&off, 800, 480);

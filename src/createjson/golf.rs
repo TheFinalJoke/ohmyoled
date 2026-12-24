@@ -20,10 +20,10 @@ pub fn fields() -> Vec<FieldDef> {
             },
         ),
         FieldDef::new(
-            "show_offseason",
-            "Show offseason",
-            "Draw an \"OFFSEASON\" card between tournaments instead of skipping the slot.",
-            FieldKind::Bool { default: false },
+            "offseason_display_days",
+            "Offseason display days",
+            "Days after the last tournament to keep showing an \"OFFSEASON\" card before going fully quiet. 0 = never show.",
+            FieldKind::Number { default: 7, min: 0, max: 365 },
         ),
         FieldDef::new(
             "cache_ttl_secs",
