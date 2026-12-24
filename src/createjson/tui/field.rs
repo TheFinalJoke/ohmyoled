@@ -47,8 +47,10 @@ pub enum FieldKind {
     /// Comma-separated list of strings, emitted as a JSON array.
     StringList { default: &'static str },
     /// The shared `cache_ttl_secs` widget: blank ⇒ `null`, `0` ⇒ `0`,
-    /// `N` ⇒ `N`.
-    CacheTtl,
+    /// `N` ⇒ `N`. `default_secs` seeds the field's starting text for a
+    /// fresh tile (`None` ⇒ starts blank, matching every module except
+    /// where a safer non-null starting value matters, e.g. flights).
+    CacheTtl { default_secs: Option<u64> },
     /// Single-select whose options each carry an arbitrary JSON value (the
     /// sport team picker). Options are populated at runtime, so they live on
     /// the [`FieldValue`] rather than here.
@@ -125,9 +127,10 @@ impl FieldValue {
                 FieldValue::Input(Input::new(default.to_string()))
             }
             FieldKind::Number { default, .. } => FieldValue::Input(Input::new(default.to_string())),
-            FieldKind::OptionalNumber { .. } | FieldKind::CacheTtl => {
-                FieldValue::Input(Input::new(String::new()))
-            }
+            FieldKind::OptionalNumber { .. } => FieldValue::Input(Input::new(String::new())),
+            FieldKind::CacheTtl { default_secs } => FieldValue::Input(Input::new(
+                default_secs.map(|n| n.to_string()).unwrap_or_default(),
+            )),
             FieldKind::Float { default, .. } => FieldValue::Input(Input::new(format_f64(*default))),
             FieldKind::Rgb { default } => FieldValue::Input(Input::new(format!(
                 "{} {} {}",
@@ -354,7 +357,7 @@ impl Form {
                         .collect();
                     map.insert(id, Value::Array(list));
                 }
-                FieldKind::CacheTtl => {
+                FieldKind::CacheTtl { .. } => {
                     let s = val.text().trim();
                     if s.is_empty() {
                         map.insert(id, Value::Null);
@@ -408,7 +411,7 @@ impl Form {
                     let s = json_scalar_to_string(v);
                     self.values[i] = FieldValue::Input(Input::new(s));
                 }
-                FieldKind::CacheTtl => {
+                FieldKind::CacheTtl { .. } => {
                     let s = match v {
                         Value::Null => String::new(),
                         _ => json_scalar_to_string(v),
@@ -505,7 +508,7 @@ mod tests {
                     max: 9,
                 },
             ),
-            FieldDef::new("cache_ttl_secs", "Cache", "", FieldKind::CacheTtl),
+            FieldDef::new("cache_ttl_secs", "Cache", "", FieldKind::CacheTtl { default_secs: None }),
         ]
     }
 

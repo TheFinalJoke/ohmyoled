@@ -24,6 +24,7 @@ use crate::api::f1::F1Collector;
 use crate::api::golf::{GolfCollector, GolfTour};
 use crate::api::aurora::swpc::SwpcConfig;
 use crate::api::aurora::AuroraCollector;
+use crate::api::flights::adsblol::AdsbLolConfig;
 use crate::api::flights::opensky::OpenSkyConfig;
 use crate::api::flights::FlightsCollector;
 use crate::api::hass::rest::RestConfig as HassRestConfig;
@@ -49,7 +50,7 @@ use crate::api::weather::nws::NwsConfig;
 use crate::api::weather::openweather::OpenWeatherConfig;
 use crate::api::weather::pirate::PirateWeatherConfig;
 use crate::api::weather::WeatherCollector;
-use crate::api::{StockApi, WeatherApi};
+use crate::api::{FlightsApi, StockApi, WeatherApi};
 use crate::matrix::f1::F1Matrix;
 use crate::matrix::golf::GolfMatrix;
 use crate::matrix::aurora::AuroraMatrix;
@@ -184,14 +185,30 @@ pub struct FlightsSection {
     pub lat: f64,
     pub lon: f64,
     /// Search radius from `(lat, lon)`, in km. Larger radius = larger
-    /// bbox query = more credits/req against OpenSky's anonymous tier.
+    /// bbox query = more credits/req against OpenSky's anonymous tier
+    /// (adsb.lol's cost is flat, independent of radius).
     #[serde(default = "default_flights_radius_km")]
     pub radius_km: f32,
     /// Only show airborne traffic — drop aircraft parked/taxiing at a nearby
-    /// airport (OpenSky's `on_ground`). Defaults to `true`. Set `false` to
-    /// include ground traffic.
+    /// airport. Defaults to `true`. Set `false` to include ground traffic.
     #[serde(default = "default_true")]
     pub airborne_only: bool,
+    /// Which provider to poll. Defaults to `opensky`.
+    #[serde(default)]
+    pub api: FlightsApi,
+    /// OpenSky OAuth2 client-credentials (ignored for `api: adsblol`).
+    /// Create API client credentials on the OpenSky account page. Both
+    /// must be set together, or both omitted for anonymous access
+    /// (400 credits/day vs 4,000 authenticated).
+    #[serde(default, deserialize_with = "crate::serde_helpers::null_string_as_none")]
+    pub client_id: Option<String>,
+    #[serde(default, deserialize_with = "crate::serde_helpers::null_string_as_none")]
+    pub client_secret: Option<String>,
+    /// adsb.lol optional API key (ignored for `api: opensky`). Raises the
+    /// keyless 500/day limit to 1,000/day. Self-serve at
+    /// <https://www.adsb.lol/mmb>.
+    #[serde(default, deserialize_with = "crate::serde_helpers::null_string_as_none")]
+    pub api_key: Option<String>,
     #[serde(default)]
     pub cache_ttl_secs: Option<u64>,
 }
@@ -500,8 +517,8 @@ pub async fn build(cfg: &RegistryConfig) -> Vec<Box<dyn DynModule>> {
         match build_flights(s).await {
             Ok(m) => {
                 tracing::info!(
-                    "registry: flights loaded (lat={}, lon={}, radius_km={})",
-                    s.lat, s.lon, s.radius_km
+                    "registry: flights loaded (provider={}, lat={}, lon={}, radius_km={})",
+                    s.api.get_api(), s.lat, s.lon, s.radius_km
                 );
                 modules.push(m);
             }
@@ -764,12 +781,23 @@ async fn build_aurora(s: &AuroraSection) -> Result<Box<dyn DynModule>, String> {
 /// Build a `FlightsCollector` from a section's location + radius. Shared by
 /// the LED ([`build_flights`]) and e-paper ([`build_eink_flights`]) tiles.
 fn flights_collector(s: &FlightsSection) -> Result<FlightsCollector, String> {
-    FlightsCollector::from_opensky(OpenSkyConfig {
-        user_lat: s.lat,
-        user_lon: s.lon,
-        radius_km: s.radius_km,
-        airborne_only: s.airborne_only,
-    })
+    match s.api {
+        FlightsApi::Opensky => FlightsCollector::from_opensky(OpenSkyConfig {
+            user_lat: s.lat,
+            user_lon: s.lon,
+            radius_km: s.radius_km,
+            airborne_only: s.airborne_only,
+            client_id: s.client_id.clone(),
+            client_secret: s.client_secret.clone(),
+        }),
+        FlightsApi::Adsblol => FlightsCollector::from_adsblol(AdsbLolConfig {
+            user_lat: s.lat,
+            user_lon: s.lon,
+            radius_km: s.radius_km,
+            airborne_only: s.airborne_only,
+            api_key: s.api_key.clone(),
+        }),
+    }
     .map_err(|e| e.to_string())
 }
 

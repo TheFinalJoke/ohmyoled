@@ -19,9 +19,11 @@
 //!       lat: 40.71
 //!       lon: -74.0
 //!       radius_km: 80
+//!       api: opensky          # opensky | adsblol
 //! ```
 //!
-//! Data source: OpenSky (same collector as the LED tile).
+//! Data source: OpenSky or adsb.lol, same collector and provider-adaptive
+//! poll interval as the LED tile — see [`crate::matrix::flights`].
 
 use crate::api::flights::model::{bearing_octant, FlightSnapshot};
 use crate::matrix::eink::layout::{badge, badge_width, fit_text, footer, header_band, margin, scaled_px};

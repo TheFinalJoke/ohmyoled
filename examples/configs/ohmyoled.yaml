@@ -97,17 +97,28 @@ launch:
   run: true
   agency_filter: []         # e.g. ["SpaceX", "Rocket Lab"] to narrow
 
-# Aircraft within a configurable radius via OpenSky Network. Shows count
-# of nearby planes plus the closest one's callsign, altitude (FLnnn),
-# distance, and bearing. `lat`/`lon` in decimal degrees; `radius_km`
-# 1..500 — larger radius = larger bbox query, more credits against
-# OpenSky's anonymous tier.
+# Aircraft within a configurable radius via OpenSky Network or adsb.lol.
+# Shows count of nearby planes plus the closest one's callsign, altitude
+# (FLnnn), distance, and bearing. `lat`/`lon` in decimal degrees;
+# `radius_km` 1..500 — larger radius = larger bbox query = more credits
+# against OpenSky's tier (adsb.lol's cost is flat, independent of radius).
+#
+# The poll interval is computed automatically from whichever provider's
+# documented daily rate limit applies — no need to tune it by hand.
 flights:
   run: true
   lat: 40.7128
   lon: -74.0060
   radius_km: 80
   airborne_only: true        # drop planes parked/taxiing at nearby airports
+  api: opensky               # opensky | adsblol
+  # client_id: null          # optional OpenSky OAuth2 creds (both-or-neither;
+  # client_secret: null      # create API client credentials on the OpenSky
+  #                          # account page — 4,000 credits/day vs 400 anon)
+  # api_key: null            # optional adsb.lol key (self-serve at
+  #                          # https://www.adsb.lol/mmb — 1,000 req/day vs 500 keyless)
+  cache_ttl_secs: 300        # safe under every tier's daily budget; omit (null) to
+                             # defer to the provider-adaptive default instead
 
 # NOAA planetary K-index — a single big digit (0–9) color-coded green
 # (quiet) through red (severe storm), with a 9-block scale bar. An
@@ -144,7 +155,7 @@ sport:
     team_logo:
       name: Boston Celtics
       sportsdb_leagueid: 4387
-      url: https://www.thesportsdb.com/images/media/team/badge/...png
+      url: https://r2.thesportsdb.com/images/media/team/badge/...png
       sport: basketball
       shorthand: BOS
       apisportsid: 133
@@ -155,7 +166,7 @@ sport:
     team_logo:
       name: Boston Bruins
       sportsdb_leagueid: 4380
-      url: https://www.thesportsdb.com/images/media/team/badge/...png
+      url: https://r2.thesportsdb.com/images/media/team/badge/...png
       sport: hockey
       shorthand: BOS
       apisportsid: 673

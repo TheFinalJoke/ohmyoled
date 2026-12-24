@@ -482,23 +482,47 @@ flights:
   lat: 40.7128
   lon: -74.0060
   radius_km: 80
+  api: opensky            # opensky | adsblol
+  # client_id: null       # optional OpenSky OAuth2 creds (both-or-neither)
+  # client_secret: null
+  # api_key: null         # optional adsb.lol key
 ```
 
-| Field       | Type  | Required | Notes                                                            |
-| ----------- | ----- | -------- | ---------------------------------------------------------------- |
-| `run`       | bool  | yes      |                                                                  |
-| `lat`       | float | yes      | Decimal degrees, `-90..90`.                                      |
-| `lon`       | float | yes      | Decimal degrees, `-180..180`.                                    |
-| `radius_km` | float | no       | Defaults to 80; allowed range 1..500.                            |
+| Field           | Type   | Required | Notes                                                                 |
+| --------------- | ------ | -------- | ---------------------------------------------------------------------- |
+| `run`           | bool   | yes      |                                                                        |
+| `lat`           | float  | yes      | Decimal degrees, `-90..90`.                                            |
+| `lon`           | float  | yes      | Decimal degrees, `-180..180`.                                          |
+| `radius_km`     | float  | no       | Defaults to 80; allowed range 1..500.                                  |
+| `airborne_only` | bool   | no       | Defaults to `true`; drop planes parked/taxiing at nearby airports.     |
+| `api`           | enum   | no       | `opensky` (default) or `adsblol`.                                     |
+| `client_id`     | string | no       | OpenSky OAuth2 client ID. Must be set together with `client_secret`, or both omitted for anonymous access. |
+| `client_secret` | string | no       | OpenSky OAuth2 client secret.                                         |
+| `api_key`       | string | no       | adsb.lol optional API key.                                             |
 
-Refresh: 60 s. Data source: <https://opensky-network.org> (anonymous
-bbox endpoint, no auth). The bbox is computed locally and the result
-is post-filtered by Haversine distance to enforce the circle; only
-aircraft with a usable lat/lon are counted. OpenSky's anonymous tier
-is credit-limited (~400 req/day) — a single flights tile at 60 s
-will exceed that nominal budget, but small bbox queries tend to be
-tolerated past the soft cap. Use a smaller `radius_km` if you start
-seeing 429s.
+Two providers, each with a free tier that's hard-capped per day:
+
+- **`opensky`** (default) — bbox query against
+  <https://opensky-network.org>, post-filtered by Haversine distance to
+  enforce the configured circle. Anonymous access gets 400 credits/day;
+  credit cost per request scales with the bbox area (1 credit under 25
+  sq°, up to 4 for a very large radius). A free registered account raises
+  this to 4,000 credits/day — create API client credentials on the
+  OpenSky account page and set `client_id`/`client_secret` (both
+  required together; omit both for anonymous access).
+- **`adsblol`** — point+radius query against <https://api.adsb.lol>, a
+  free community ADS-B network. 500 requests/day per IP with no key; a
+  free self-serve key (<https://www.adsb.lol/mmb>) raises this to
+  1,000/day, set via `api_key`. Unlike OpenSky, the cost is flat
+  (1 request per poll) regardless of radius.
+
+**The poll interval is computed automatically** from whichever
+provider's documented daily budget applies (with a safety margin, floored
+at 30s) — it is not a fixed 60s regardless of config. A smaller
+`radius_km` (cheaper OpenSky credits) or an authenticated/keyed account
+(bigger daily budget) both let it poll faster on their own; there's
+nothing to tune by hand. Only aircraft with a usable lat/lon are
+counted.
 
 ---
 
