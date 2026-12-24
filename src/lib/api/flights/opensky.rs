@@ -1,4 +1,5 @@
-//! OpenSky Network provider — anonymous bbox state-vector query.
+//! OpenSky Network provider — bbox state-vector query, anonymous or
+//! registered (OAuth2 client-credentials).
 //!
 //! Endpoint:
 //! - `https://opensky-network.org/api/states/all?lamin=&lomin=&lamax=&lomax=`
@@ -10,16 +11,34 @@
 //!
 //! Field positions per the OpenSky REST docs:
 //! <https://openskynetwork.github.io/opensky-api/rest.html>.
+//!
+//! # Auth
+//!
+//! Anonymous access gets 400 credits/day. A free registered account
+//! (create API client credentials at the OpenSky account page) raises
+//! that to 4,000/day via OAuth2 client-credentials: we POST
+//! `client_id`/`client_secret` to the Keycloak token endpoint, cache the
+//! bearer token (good for ~30 min), and refresh it a minute before expiry.
+//! Credit cost per request also scales with the bbox area (≤25 sq° = 1
+//! credit, up to >400 sq° = 4) — see [`credits_per_request`].
 
 use super::model::{FlightInfo, FlightSnapshot};
 use crate::api::error::ApiError;
 use crate::api::http::get_json;
-use crate::api::iss::{haversine_km, validate_lat_lon};
+use crate::api::iss::{bearing_deg, haversine_km, validate_lat_lon};
 use serde::Deserialize;
 use serde_json::Value;
+use std::time::{Duration, Instant};
+use tokio::sync::Mutex;
 
 const METERS_TO_FEET: f64 = 3.280_84;
 const MPS_TO_KNOTS: f64 = 1.943_84;
+
+const TOKEN_URL: &str =
+    "https://auth.opensky-network.org/auth/realms/opensky-network/protocol/openid-connect/token";
+/// Refresh this many seconds before the token's reported expiry, so a
+/// request already in flight when it's about to lapse doesn't 401.
+const TOKEN_EXPIRY_MARGIN: u64 = 60;
 
 #[derive(Debug, Clone)]
 pub struct OpenSkyConfig {
@@ -31,6 +50,21 @@ pub struct OpenSkyConfig {
     /// Drop aircraft OpenSky flags as `on_ground` (parked / taxiing at a
     /// nearby airport), keeping only airborne traffic.
     pub airborne_only: bool,
+    /// OAuth2 client-credentials for a registered OpenSky account. `None`
+    /// uses anonymous access (400 credits/day); both must be set together
+    /// or both omitted.
+    pub client_id: Option<String>,
+    pub client_secret: Option<String>,
+}
+
+struct OAuthCreds {
+    client_id: String,
+    client_secret: String,
+}
+
+struct CachedToken {
+    access_token: String,
+    expires_at: Instant,
 }
 
 pub struct OpenSkyProvider {
@@ -39,6 +73,8 @@ pub struct OpenSkyProvider {
     radius_km: f32,
     airborne_only: bool,
     bbox: BBox,
+    auth: Option<OAuthCreds>,
+    token: Mutex<Option<CachedToken>>,
 }
 
 #[derive(Debug, Clone)]
@@ -58,6 +94,18 @@ impl OpenSkyProvider {
                 cfg.radius_km
             )));
         }
+        let auth = match (cfg.client_id, cfg.client_secret) {
+            (Some(id), Some(secret)) if !id.is_empty() && !secret.is_empty() => {
+                Some(OAuthCreds { client_id: id, client_secret: secret })
+            }
+            (None, None) => None,
+            _ => {
+                return Err(ApiError::Config(
+                    "opensky: client_id and client_secret must both be set, or both omitted for anonymous access"
+                        .to_string(),
+                ))
+            }
+        };
         let bbox = compute_bbox(cfg.user_lat, cfg.user_lon, cfg.radius_km as f64);
         Ok(Self {
             user_lat: cfg.user_lat,
@@ -65,7 +113,65 @@ impl OpenSkyProvider {
             radius_km: cfg.radius_km,
             airborne_only: cfg.airborne_only,
             bbox,
+            auth,
+            token: Mutex::new(None),
         })
+    }
+
+    /// `true` when configured with OAuth2 client-credentials (4,000
+    /// credits/day) rather than anonymous access (400/day).
+    pub fn is_authenticated(&self) -> bool {
+        self.auth.is_some()
+    }
+
+    /// OpenSky's per-request credit cost for this collector's configured
+    /// bbox area, in square degrees: ≤25 → 1, ≤100 → 2, ≤400 → 3, else → 4.
+    /// Used by `flights::mod` to pick a default poll interval that respects
+    /// the account's daily credit budget.
+    pub fn credits_per_request(&self) -> u32 {
+        let area = (self.bbox.lamax - self.bbox.lamin) * (self.bbox.lomax - self.bbox.lomin);
+        if area <= 25.0 {
+            1
+        } else if area <= 100.0 {
+            2
+        } else if area <= 400.0 {
+            3
+        } else {
+            4
+        }
+    }
+
+    /// Fetch (or reuse a cached) OAuth2 bearer token. `None` when running
+    /// anonymously — the caller just skips the `Authorization` header.
+    async fn bearer_token(&self) -> Result<Option<String>, ApiError> {
+        let Some(creds) = &self.auth else { return Ok(None) };
+        let mut guard = self.token.lock().await;
+        if let Some(t) = guard.as_ref() {
+            if t.expires_at > Instant::now() {
+                return Ok(Some(t.access_token.clone()));
+            }
+        }
+        let resp: TokenResponse = crate::api::http::shared_client()
+            .post(TOKEN_URL)
+            .form(&[
+                ("grant_type", "client_credentials"),
+                ("client_id", creds.client_id.as_str()),
+                ("client_secret", creds.client_secret.as_str()),
+            ])
+            .send()
+            .await
+            .map_err(|e| ApiError::Provider { provider: "opensky", msg: format!("oauth token request: {e}") })?
+            .error_for_status()
+            .map_err(|e| ApiError::Provider { provider: "opensky", msg: format!("oauth token status: {e}") })?
+            .json()
+            .await
+            .map_err(|e| ApiError::Provider { provider: "opensky", msg: format!("oauth token body: {e}") })?;
+        let ttl = resp.expires_in.saturating_sub(TOKEN_EXPIRY_MARGIN).max(30);
+        *guard = Some(CachedToken {
+            access_token: resp.access_token.clone(),
+            expires_at: Instant::now() + Duration::from_secs(ttl),
+        });
+        Ok(Some(resp.access_token))
     }
 
     pub async fn poll(&self) -> Result<FlightSnapshot, ApiError> {
@@ -73,7 +179,13 @@ impl OpenSkyProvider {
             "https://opensky-network.org/api/states/all?lamin={}&lomin={}&lamax={}&lomax={}",
             self.bbox.lamin, self.bbox.lomin, self.bbox.lamax, self.bbox.lomax
         );
-        let raw: RawResponse = get_json(&url, &[]).await.map_err(|e| ApiError::Provider {
+        let token = self.bearer_token().await?;
+        let auth_header = token.as_ref().map(|t| format!("Bearer {t}"));
+        let headers: Vec<(&str, &str)> = match &auth_header {
+            Some(h) => vec![("Authorization", h.as_str())],
+            None => vec![],
+        };
+        let raw: RawResponse = get_json(&url, &headers).await.map_err(|e| ApiError::Provider {
             provider: "opensky",
             msg: e.to_string(),
         })?;
@@ -85,6 +197,19 @@ impl OpenSkyProvider {
             self.airborne_only,
         ))
     }
+}
+
+#[derive(Debug, Deserialize)]
+struct TokenResponse {
+    access_token: String,
+    #[serde(default = "default_expires_in")]
+    expires_in: u64,
+}
+
+/// Keycloak's standard client-credentials grant is ~1800s (30 min); used
+/// only if a token response omits `expires_in` entirely.
+fn default_expires_in() -> u64 {
+    1800
 }
 
 /// Compute the bbox (lat_min/lat_max/lon_min/lon_max) of a circle of
@@ -102,18 +227,6 @@ fn compute_bbox(lat: f64, lon: f64, radius_km: f64) -> BBox {
         lomin: lon - dlon,
         lomax: lon + dlon,
     }
-}
-
-/// Initial compass bearing from `(lat1, lon1)` toward `(lat2, lon2)`,
-/// in degrees clockwise from true north (0..=360).
-fn bearing_deg(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f32 {
-    let phi1 = lat1.to_radians();
-    let phi2 = lat2.to_radians();
-    let dlon = (lon2 - lon1).to_radians();
-    let y = dlon.sin() * phi2.cos();
-    let x = phi1.cos() * phi2.sin() - phi1.sin() * phi2.cos() * dlon.cos();
-    let theta = y.atan2(x).to_degrees();
-    (theta + 360.0) as f32 % 360.0
 }
 
 /// Pure: from a parsed OpenSky response, build a FlightSnapshot
@@ -312,36 +425,67 @@ mod tests {
         );
     }
 
-    #[test]
-    fn bearing_cardinal_sanity() {
-        // From (0, 0) toward (1, 0) — due north.
-        let b = bearing_deg(0.0, 0.0, 1.0, 0.0);
-        assert!(b.abs() < 1.0, "expected ~0°, got {b}");
-        // From (0, 0) toward (0, 1) — due east.
-        let b = bearing_deg(0.0, 0.0, 0.0, 1.0);
-        assert!((b - 90.0).abs() < 1.0, "expected ~90°, got {b}");
-        // From (1, 0) toward (0, 0) — due south.
-        let b = bearing_deg(1.0, 0.0, 0.0, 0.0);
-        assert!((b - 180.0).abs() < 1.0, "expected ~180°, got {b}");
+    fn valid_cfg() -> OpenSkyConfig {
+        OpenSkyConfig {
+            user_lat: 0.0,
+            user_lon: 0.0,
+            radius_km: 50.0,
+            airborne_only: true,
+            client_id: None,
+            client_secret: None,
+        }
     }
 
     #[test]
     fn rejects_invalid_config() {
         // Out-of-range lat.
-        let r = OpenSkyProvider::new(OpenSkyConfig {
-            user_lat: 95.0,
-            user_lon: 0.0,
-            radius_km: 50.0,
-            airborne_only: true,
-        });
+        let r = OpenSkyProvider::new(OpenSkyConfig { user_lat: 95.0, ..valid_cfg() });
         assert!(matches!(r, Err(ApiError::Config(_))));
         // Out-of-range radius.
+        let r = OpenSkyProvider::new(OpenSkyConfig { radius_km: 1000.0, ..valid_cfg() });
+        assert!(matches!(r, Err(ApiError::Config(_))));
+    }
+
+    #[test]
+    fn rejects_half_configured_oauth_creds() {
         let r = OpenSkyProvider::new(OpenSkyConfig {
-            user_lat: 0.0,
-            user_lon: 0.0,
-            radius_km: 1000.0,
-            airborne_only: true,
+            client_id: Some("id".into()),
+            client_secret: None,
+            ..valid_cfg()
         });
         assert!(matches!(r, Err(ApiError::Config(_))));
+        let r = OpenSkyProvider::new(OpenSkyConfig {
+            client_id: None,
+            client_secret: Some("secret".into()),
+            ..valid_cfg()
+        });
+        assert!(matches!(r, Err(ApiError::Config(_))));
+    }
+
+    #[test]
+    fn anonymous_is_not_authenticated() {
+        let p = OpenSkyProvider::new(valid_cfg()).unwrap();
+        assert!(!p.is_authenticated());
+    }
+
+    #[test]
+    fn authenticated_with_both_oauth_creds() {
+        let p = OpenSkyProvider::new(OpenSkyConfig {
+            client_id: Some("id".into()),
+            client_secret: Some("secret".into()),
+            ..valid_cfg()
+        })
+        .unwrap();
+        assert!(p.is_authenticated());
+    }
+
+    #[test]
+    fn credits_per_request_scales_with_bbox_area() {
+        // Small radius at the equator: well under 25 sq°.
+        let small = OpenSkyProvider::new(OpenSkyConfig { radius_km: 50.0, ..valid_cfg() }).unwrap();
+        assert_eq!(small.credits_per_request(), 1);
+        // Large radius: pushes the bbox area past 25 sq° into the 2-credit tier.
+        let big = OpenSkyProvider::new(OpenSkyConfig { radius_km: 450.0, ..valid_cfg() }).unwrap();
+        assert!(big.credits_per_request() >= 2, "got {}", big.credits_per_request());
     }
 }

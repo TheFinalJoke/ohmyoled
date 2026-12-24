@@ -109,11 +109,19 @@ pub struct StockHistoryCollector {
 
 impl StockHistoryCollector {
     pub fn new(source: HistorySource) -> Self {
-        // 5 minutes — Yahoo and CoinGecko both serve daily/weekly
+        // ~5 minutes — Yahoo and CoinGecko both serve daily/weekly
         // candles that change at most once per minute (the 1D 5-min
         // bar). Three fetches per refresh × 5 min ≫ rate-limit ceiling
         // for both providers.
-        Self::new_with_refresh(source, Duration::from_secs(300))
+        //
+        // Deliberately not a clean multiple of either quote collector's
+        // interval (30s Finnhub, 60s CoinGecko): 300 is both, which means
+        // this collector's 3-request burst and the quote collector's
+        // single request land at the same instant every 5th/10th quote
+        // tick, forever — a periodic collision, not a one-off. CoinGecko's
+        // burst limiter would then intermittently 429 whichever request
+        // landed in that cluster. 310s drifts out of phase with both.
+        Self::new_with_refresh(source, Duration::from_secs(310))
     }
 
     pub fn new_with_refresh(source: HistorySource, refresh: Duration) -> Self {
@@ -143,5 +151,27 @@ impl Collector for StockHistoryCollector {
 
     async fn poll(&self) -> Result<StockHistory, ApiError> {
         self.source.poll().await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Regression for a real-world bug: the chart collector's default
+    /// interval must not be a clean multiple of either quote collector's
+    /// interval (30s Finnhub, 60s CoinGecko) — a shared multiple means its
+    /// 3-request burst and the quote collector's single request land at
+    /// the same instant every cycle, forever, which trips CoinGecko's
+    /// burst limiter even though neither collector's own average rate is
+    /// anywhere near its documented per-minute budget.
+    #[test]
+    fn chart_default_interval_does_not_align_with_either_quote_interval() {
+        let chart = StockHistoryCollector::from_coingecko(CoingeckoConfig { coin_id: "bitcoin".into() })
+            .unwrap()
+            .refresh_interval()
+            .as_secs();
+        assert_ne!(chart % 30, 0, "chart interval {chart}s is a multiple of Finnhub's 30s quote interval");
+        assert_ne!(chart % 60, 0, "chart interval {chart}s is a multiple of CoinGecko's 60s quote interval");
     }
 }

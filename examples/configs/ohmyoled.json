@@ -49,7 +49,9 @@
     "lat": 40.7128,
     "lon": -74.0060,
     "radius_km": 80,
-    "airborne_only": true
+    "airborne_only": true,
+    "api": "opensky",
+    "cache_ttl_secs": 300
   },
   "launch": {
     "run": true,
@@ -84,7 +86,7 @@
       "team_logo": {
         "name": "Boston Celtics",
         "sportsdb_leagueid": 4387,
-        "url": "https://www.thesportsdb.com/images/media/team/badge/...png",
+        "url": "https://r2.thesportsdb.com/images/media/team/badge/...png",
         "sport": "basketball",
         "shorthand": "BOS",
         "apisportsid": 133,
@@ -98,7 +100,7 @@
       "team_logo": {
         "name": "Boston Bruins",
         "sportsdb_leagueid": 4380,
-        "url": "https://www.thesportsdb.com/images/media/team/badge/...png",
+        "url": "https://r2.thesportsdb.com/images/media/team/badge/...png",
         "sport": "hockey",
         "shorthand": "BOS",
         "apisportsid": 673,

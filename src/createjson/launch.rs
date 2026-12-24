@@ -35,7 +35,7 @@ pub fn fields() -> Vec<FieldDef> {
             "cache_ttl_secs",
             "Cache TTL (secs)",
             super::CACHE_TTL_HELP,
-            FieldKind::CacheTtl,
+            FieldKind::CacheTtl { default_secs: None },
         ),
     ]
 }

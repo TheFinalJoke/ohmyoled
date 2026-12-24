@@ -73,6 +73,8 @@ eink:
       lon: -74.0060
       radius_km: 80
       airborne_only: true     # drop planes parked/taxiing at nearby airports
+      api: opensky            # opensky | adsblol
+      cache_ttl_secs: 300     # safe under every tier's daily budget
 
     launch:                   # rocket + segmented countdown
       run: true
@@ -97,7 +99,7 @@ eink:
         team_logo:
           name: Boston Celtics
           sportsdb_leagueid: 4387
-          url: https://www.thesportsdb.com/images/media/team/badge/rwhfsg1554840424.png
+          url: https://r2.thesportsdb.com/images/media/team/badge/rwhfsg1554840424.png
           sport: basketball
           shorthand: BOS
           apisportsid: 133

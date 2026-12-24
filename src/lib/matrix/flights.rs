@@ -35,13 +35,26 @@
 //!   lat: 40.7128
 //!   lon: -74.0060
 //!   radius_km: 80
+//!   api: opensky             # opensky | adsblol
+//!   # client_id/client_secret: optional OpenSky OAuth2 credentials
+//!   # (registered account: 4,000 credits/day vs 400 anonymous). Create
+//!   # API client credentials on the OpenSky account page.
+//!   # api_key: optional adsb.lol key (self-serve at
+//!   # https://www.adsb.lol/mmb) — 1,000 req/day vs 500 keyless.
 //! ```
 //!
 //! # Data source
 //!
-//! `FlightsCollector::from_opensky` — anonymous bbox query against
-//! `https://opensky-network.org/api/states/all`, post-filtered by
-//! Haversine distance to enforce a circular radius. 60 s refresh.
+//! `FlightsCollector::from_opensky` or `::from_adsblol` depending on
+//! `api`. OpenSky is an anonymous-or-OAuth2 bbox query against
+//! `https://opensky-network.org/api/states/all`; adsb.lol is a keyless-or-
+//! keyed point+radius query against `https://api.adsb.lol/v2/lat/.../lon/
+//! .../dist/...`. Both are post-filtered by Haversine distance to enforce
+//! a circular radius. The poll interval is computed per-provider from its
+//! documented daily rate limit (credits for OpenSky, flat requests for
+//! adsb.lol) rather than hardcoded, so a smaller radius or an
+//! authenticated/keyed account polls faster automatically — see
+//! `oledlib::api::flights` module docs for the exact budget math.
 
 use crate::api::flights::{FlightInfo, FlightSnapshot};
 use crate::matrix::error::RenderError;

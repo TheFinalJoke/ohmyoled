@@ -93,6 +93,20 @@ pub fn haversine_km(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
     R * c
 }
 
+/// Initial compass bearing from `(lat1, lon1)` toward `(lat2, lon2)`, in
+/// degrees clockwise from true north (0..=360). Shared by `flights`'s
+/// opensky and adsblol providers — same math, just fed different sources'
+/// aircraft positions.
+pub fn bearing_deg(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f32 {
+    let phi1 = lat1.to_radians();
+    let phi2 = lat2.to_radians();
+    let dlon = (lon2 - lon1).to_radians();
+    let y = dlon.sin() * phi2.cos();
+    let x = phi1.cos() * phi2.sin() - phi1.sin() * phi2.cos() * dlon.cos();
+    let theta = y.atan2(x).to_degrees();
+    (theta + 360.0) as f32 % 360.0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -115,5 +129,18 @@ mod tests {
         let a = haversine_km(0.0, 0.0, 10.0, 10.0);
         let b = haversine_km(10.0, 10.0, 0.0, 0.0);
         assert!((a - b).abs() < 1e-9);
+    }
+
+    #[test]
+    fn bearing_cardinal_sanity() {
+        // From (0, 0) toward (1, 0) — due north.
+        let b = bearing_deg(0.0, 0.0, 1.0, 0.0);
+        assert!(b.abs() < 1.0, "expected ~0°, got {b}");
+        // From (0, 0) toward (0, 1) — due east.
+        let b = bearing_deg(0.0, 0.0, 0.0, 1.0);
+        assert!((b - 90.0).abs() < 1.0, "expected ~90°, got {b}");
+        // From (1, 0) toward (0, 0) — due south.
+        let b = bearing_deg(1.0, 0.0, 0.0, 0.0);
+        assert!((b - 180.0).abs() < 1.0, "expected ~180°, got {b}");
     }
 }

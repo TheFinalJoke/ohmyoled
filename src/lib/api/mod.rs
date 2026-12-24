@@ -76,6 +76,22 @@ impl StockApi {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FlightsApi {
+    #[default]
+    Opensky,
+    Adsblol,
+}
+impl FlightsApi {
+    pub fn get_api(&self) -> &'static str {
+        match self {
+            FlightsApi::Opensky => "opensky",
+            FlightsApi::Adsblol => "adsblol",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum SportApi {

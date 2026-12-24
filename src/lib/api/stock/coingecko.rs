@@ -68,9 +68,19 @@ impl CoingeckoProvider {
     /// `[[ts_ms, price], …]` arrays — we pull just the price column.
     /// Each window is independent so a 404 on the year window doesn't
     /// blank the day window.
+    ///
+    /// The three requests are spaced out rather than fired back-to-back:
+    /// CoinGecko's public tier enforces a short burst limit on top of its
+    /// per-minute budget, and three requests landing within the same
+    /// fraction of a second — especially if they happen to coincide with
+    /// the sibling quote collector's own poll — is enough to trip it even
+    /// when the per-minute average is comfortably under the limit.
     pub async fn poll_history(&self) -> Result<StockHistory, ApiError> {
+        const BURST_GAP: std::time::Duration = std::time::Duration::from_millis(750);
         let day = self.fetch_history(1).await;
+        tokio::time::sleep(BURST_GAP).await;
         let month = self.fetch_history(30).await;
+        tokio::time::sleep(BURST_GAP).await;
         let year = self.fetch_history(365).await;
 
         // `current` and `previous_close` derive from the 1-day window:
@@ -209,6 +219,44 @@ mod tests {
             "price_change_percentage_24h": 1.24
         }
     }"#;
+
+    /// A captured `/coins/bitcoin` response, trimmed of the ~160 extra
+    /// per-currency conversions CoinGecko includes (vef/btc/bits/sats/eth/…
+    /// for every price-ish field) but keeping the real shape's quirks that
+    /// could plausibly trip a stricter deserializer: `null` fields
+    /// (`asset_platform_id`), an empty-string-keyed map (`platforms`), and a
+    /// pile of fields we don't model at all (`links`, `image`, `ath`, …) that
+    /// must be silently ignored rather than rejected.
+    const REAL_RESPONSE_FIXTURE: &str = r#"{
+        "id": "bitcoin",
+        "symbol": "btc",
+        "name": "Bitcoin",
+        "asset_platform_id": null,
+        "platforms": {"": ""},
+        "market_cap_rank": 1,
+        "market_data": {
+            "current_price": {"usd": 48499, "eur": 45342, "btc": 0.99811733},
+            "high_24h": {"usd": 48636},
+            "low_24h": {"usd": 46148},
+            "price_change_percentage_24h": 2.73502,
+            "max_supply": 21000000.0,
+            "max_supply_infinite": false,
+            "last_updated": "2026-12-24T13:24:59.000Z"
+        },
+        "status_updates": [],
+        "last_updated": "2026-12-24T13:24:59.000Z"
+    }"#;
+
+    #[test]
+    fn parses_real_captured_coins_response_with_extra_fields() {
+        let raw: CoinDetailRaw = serde_json::from_str(REAL_RESPONSE_FIXTURE).expect("deserialize");
+        assert_eq!(raw.symbol, "btc");
+        assert_eq!(raw.name, "Bitcoin");
+        assert_eq!(raw.market_data.current_price.usd, 48499.0);
+        assert_eq!(raw.market_data.high_24h.usd, 48636.0);
+        assert_eq!(raw.market_data.low_24h.usd, 46148.0);
+        assert_eq!(raw.market_data.price_change_percentage_24h, Some(2.73502));
+    }
 
     #[test]
     fn parses_real_response_shape() {
