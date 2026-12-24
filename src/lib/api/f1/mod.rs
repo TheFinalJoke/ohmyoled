@@ -4,11 +4,12 @@
 //! is a drop-in replacement maintained by the jolpica project. Same URL shape
 //! and JSON schema, no auth, generous rate limit.
 
-use crate::api::collector::Collector;
+use crate::api::collector::{stamp_offseason_since, Collector};
 use crate::api::error::ApiError;
 use async_trait::async_trait;
 use chrono::{DateTime, Local};
 use std::time::Duration;
+use tokio::sync::Mutex;
 
 pub mod jolpica;
 
@@ -35,6 +36,12 @@ pub struct F1Data {
     pub season: String,
     pub next_race: Option<NextRace>,
     pub standings: Vec<DriverStanding>,
+    /// When the collector first observed off-season, held steady across
+    /// subsequent polls; `None` while in-season. Stamped by `F1Collector` via
+    /// [`crate::api::collector::stamp_offseason_since`] — jolpica's `/next`
+    /// flips straight to next season's opener with no "last race" date, so
+    /// this is tracked from the collector's own polling history instead.
+    pub offseason_since: Option<DateTime<Local>>,
 }
 
 /// Furthest out a `next_race` can be and still count as the *current* upcoming
@@ -64,6 +71,12 @@ impl F1Data {
     pub fn is_offseason(&self) -> bool {
         self.is_offseason_at(Local::now())
     }
+
+    /// Whole days since off-season started, or `None` while in-season (or on
+    /// the first poll after a restart, before a timestamp has been stamped).
+    pub fn offseason_days_at(&self, now: DateTime<Local>) -> Option<i64> {
+        self.offseason_since.map(|since| (now - since).num_days())
+    }
 }
 
 pub enum F1Source {
@@ -81,6 +94,7 @@ impl F1Source {
 pub struct F1Collector {
     source: F1Source,
     refresh: Duration,
+    offseason_since: Mutex<Option<DateTime<Local>>>,
 }
 
 impl F1Collector {
@@ -88,6 +102,7 @@ impl F1Collector {
         Self {
             source,
             refresh: Duration::from_secs(300),
+            offseason_since: Mutex::new(None),
         }
     }
 
@@ -109,7 +124,11 @@ impl Collector for F1Collector {
     }
 
     async fn poll(&self) -> Result<F1Data, ApiError> {
-        self.source.poll().await
+        let mut data = self.source.poll().await?;
+        let now = Local::now();
+        data.offseason_since =
+            stamp_offseason_since(&self.offseason_since, data.is_offseason_at(now), now).await;
+        Ok(data)
     }
 }
 
@@ -128,6 +147,7 @@ mod tests {
             season: "2026".into(),
             next_race: Some(race_at(now + chrono::Duration::days(7))),
             standings: vec![],
+            offseason_since: None,
         };
         assert!(d.current_race(now).is_some());
         assert!(!d.is_offseason_at(now));
@@ -141,6 +161,7 @@ mod tests {
             season: "2026".into(),
             next_race: Some(race_at(now + chrono::Duration::days(28))),
             standings: vec![],
+            offseason_since: None,
         };
         assert!(!d.is_offseason_at(now));
     }
@@ -153,6 +174,7 @@ mod tests {
             season: "2026".into(),
             next_race: Some(race_at(now + chrono::Duration::days(100))),
             standings: vec![],
+            offseason_since: None,
         };
         assert!(d.current_race(now).is_none());
         assert!(d.is_offseason_at(now));

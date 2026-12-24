@@ -135,7 +135,11 @@ impl EinkLaunchMatrix {
         let phase = phase_of(data, now);
         let active = matches!(phase, Phase::Imminent | Phase::Liftoff);
 
-        let provider = fit_text(&self.title, &data.provider.to_uppercase(), wi - 2 * m - self.title.text_width(&data.country_code) - 4 * m);
+        // Budget the provider name's width against the actual country-code
+        // rendering font (`self.vehicle`, per the `header_band` call below) —
+        // measuring with `self.title` instead under-counted the reserved
+        // space and truncated provider names more aggressively than needed.
+        let provider = fit_text(&self.title, &data.provider.to_uppercase(), wi - 2 * m - self.vehicle.text_width(&data.country_code) - 4 * m);
         let content_top = header_band(&mut img, &self.title, &self.vehicle, m, &provider, Some(&data.country_code), fg);
         let footer_top = hi - m - self.foot.height();
 

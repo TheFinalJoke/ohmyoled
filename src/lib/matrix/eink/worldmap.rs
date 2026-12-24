@@ -368,12 +368,24 @@ pub fn project(lat: f32, lon: f32, mx: i32, my: i32, mw: i32, mh: i32) -> (i32, 
 }
 
 /// Draw the map frame, then stipple the land into the box. Coast cells — land
-/// that borders ocean — are drawn solid (2×2) to outline the continents, while
-/// interior land is a lighter single-pixel stipple, so the landmasses read as
+/// that borders ocean — are drawn nearly solid to outline the continents,
+/// while interior land is a lighter stipple, so the landmasses read as
 /// shapes with defined coastlines rather than uniform dot fields.
+///
+/// Dot size is a fraction of `step` rather than a fixed 1–2px: `step` is
+/// clamped to 3..=7px regardless of panel size, so on a large panel (e.g. the
+/// recommended 800×480 7.5" model, where `step` pins at its 7px ceiling) a
+/// fixed-size dot covers a shrinking share of each grid cell — interior land
+/// worked out to ~2% ink coverage there, reading as faded/washed-out rather
+/// than a recognizable landmass. Scaling the dot with `step` keeps per-cell
+/// coverage roughly constant across panel sizes.
 pub fn draw(img: &mut RgbImage, mx: i32, my: i32, mw: i32, mh: i32, color: Color) {
     rect(img, mx, my, mw, mh, color);
     let step = (mh / 48).clamp(3, 7);
+    // Near-fill for coast cells (leaves a thin gap so adjacent coast cells
+    // stay visually distinct) and a clearly-visible half-fill for interior.
+    let coast_size = (step - 1).max(2);
+    let interior_size = (step / 2).max(1);
     // One grid step expressed in degrees, for the neighbour (coastline) probes.
     let dlat = step as f32 / mh as f32 * 180.0;
     let dlon = step as f32 / mw as f32 * 360.0;
@@ -390,9 +402,9 @@ pub fn draw(img: &mut RgbImage, mx: i32, my: i32, mw: i32, mh: i32, color: Color
                     || !is_land(lat, lon + dlon)
                     || !is_land(lat, lon - dlon);
                 if coast {
-                    fill_rect(img, gx, gy, 2, 2, color);
+                    fill_rect(img, gx, gy, coast_size, coast_size, color);
                 } else {
-                    fill_rect(img, gx, gy, 1, 1, color);
+                    fill_rect(img, gx, gy, interior_size, interior_size, color);
                 }
             }
             gx += step;
@@ -439,5 +451,24 @@ mod tests {
         assert_eq!(project(90.0, -180.0, 0, 0, 360, 180), (0, 0));
         let (px, py) = project(0.0, 0.0, 0, 0, 360, 180);
         assert_eq!((px, py), (180, 90));
+    }
+
+    #[test]
+    fn large_panel_land_stipple_is_dense_enough_to_read_as_land() {
+        // Regression for the "faded world map" bug: on a large panel (e.g. the
+        // recommended 800x480 7.5" model, giving a ~400px-tall map band),
+        // `step` pins at its 7px clamp ceiling. With the old fixed 1-2px dot
+        // size that worked out to ~2% interior / ~8% coast ink coverage —
+        // visually washed-out rather than a recognizable landmass. Assert a
+        // healthy floor so a future change can't silently reintroduce that.
+        let w = 800;
+        let h = 400;
+        let mut img = RgbImage::new(w, h);
+        draw(&mut img, 0, 0, w as i32, h as i32, Color::WHITE);
+        let lit = img.pixels().filter(|p| p.0 != [0, 0, 0]).count();
+        assert!(
+            lit > 10_000,
+            "expected a densely-stippled map on a large panel, got {lit} lit px (the old fixed-size dots gave ~2,500)"
+        );
     }
 }

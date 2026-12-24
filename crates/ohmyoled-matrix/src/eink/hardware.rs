@@ -396,9 +396,15 @@ impl SevenIn5V2 {
     fn clear(&mut self) -> Result<(), String> {
         self.init()?;
         self.in_partial_mode = false;
-        self.partial_since_full = 0;
         let white = vec![0xFF; Self::FRAME_BYTES];
         self.display_full(&white)?;
+        // Only count this as the ghosting-reset full refresh once the write
+        // actually succeeded — resetting it beforehand (as this used to) left
+        // the anti-ghosting bookkeeping desynced from reality on a BUSY
+        // timeout or other SPI failure here, same hazard `update_full` avoids
+        // by resetting its own counter only after both `display_full` calls
+        // succeed.
+        self.partial_since_full = 0;
         self.power_off()
     }
 }

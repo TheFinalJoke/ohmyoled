@@ -22,8 +22,9 @@
 //! statuses like "Round 4 In Progress".
 //!
 //! Score colors: red ⇐ under par, white ⇐ even, yellow ⇐ over par.
-//! Off-season is skipped by default; set `show_offseason: true` to draw an
-//! "OFFSEASON" card (~20s) between tournaments.
+//! Off-season draws an "OFFSEASON" card (~20s) for `offseason_display_days`
+//! days (default 7) after the leaderboard last had entries, then the slot is
+//! skipped entirely. Set the days to 0 to skip it immediately.
 //!
 //! # Config
 //!
@@ -35,8 +36,9 @@
 //! sport:
 //!   - run: true
 //!     sport: golf
-//!     tour: pga                # pga | lpga | champions | korn | liv
-//!     show_offseason: false    # true ⇒ draw an "OFFSEASON" card between events
+//!     tour: pga                  # pga | lpga | champions | korn | liv
+//!     offseason_display_days: 7  # days to show the "OFFSEASON" card after the
+//!                                 # last tournament before going fully quiet
 //! ```
 //!
 //! # Data source
@@ -44,11 +46,13 @@
 //! `GolfCollector::from_espn(tour)` polls ESPN's public scoreboard endpoint
 //! (`site.api.espn.com/.../scoreboard`). No API key required.
 
+use crate::api::collector::within_offseason_window;
 use crate::api::golf::{GolfData, LeaderboardEntry};
 use crate::matrix::cells::{draw_cell, draw_pieces_in_box, overflow_period, Align, Piece};
 use crate::matrix::error::RenderError;
 use crate::matrix::renderer::Renderer;
 use async_trait::async_trait;
+use chrono::Local;
 use image::RgbImage;
 use ohmyoled_matrix::graphics::{draw_text, Font};
 use ohmyoled_matrix::{Color, RGBMatrix};
@@ -106,9 +110,10 @@ impl Default for GolfFonts {
 
 pub struct GolfMatrix {
     body_font: Font,
-    /// When `true`, off-season (no active tournament) renders an "OFFSEASON"
-    /// card; when `false` (the default) the slot is skipped.
-    show_offseason: bool,
+    /// Days after off-season starts (no active tournament) to keep rendering
+    /// the "OFFSEASON" card; past this, the slot is skipped. 0 skips
+    /// immediately.
+    offseason_display_days: u64,
 }
 
 impl GolfMatrix {
@@ -123,7 +128,7 @@ impl GolfMatrix {
     pub fn with_fonts(paths: GolfFonts) -> Result<Self, String> {
         Ok(Self {
             body_font: Font::load_ttf(&paths.body, 8.0)?,
-            show_offseason: false,
+            offseason_display_days: 7,
         })
     }
 
@@ -133,9 +138,10 @@ impl GolfMatrix {
             .map_err(|e| format!("font load task panicked: {e}"))?
     }
 
-    /// Enable (or disable) the off-season card. Builder-style for the registry.
-    pub fn with_offseason(mut self, show: bool) -> Self {
-        self.show_offseason = show;
+    /// Set how many days the "OFFSEASON" card stays up. Builder-style for the
+    /// registry.
+    pub fn with_offseason_days(mut self, days: u64) -> Self {
+        self.offseason_display_days = days;
         self
     }
 }
@@ -161,13 +167,19 @@ impl Renderer for GolfMatrix {
     async fn render(&mut self, matrix: &mut RGBMatrix, data: &GolfData) -> Result<(), RenderError> {
         matrix.clear();
         if data.is_offseason() {
-            // No active tournament leaderboard. Either draw the opt-in
-            // "OFFSEASON" card or skip the slot so the scheduler advances.
-            if self.show_offseason {
+            // Within the configured window since the last tournament: draw
+            // the "OFFSEASON" card. Past it (or days=0): skip the slot.
+            let days = data.offseason_days_at(Local::now());
+            if within_offseason_window(days, self.offseason_display_days) {
                 let img = self.draw_offseason(data);
                 matrix.set_image(&img, 0, 0);
                 tokio::time::sleep(OFFSEASON_DWELL).await;
                 matrix.clear();
+            } else {
+                // The scheduler has no pacing of its own — every module's own
+                // sleep before returning is what keeps it from spinning.
+                // Skipping it here would busy-loop for the rest of the season.
+                tokio::time::sleep(self.cycle_duration()).await;
             }
             return Ok(());
         }
@@ -398,6 +410,7 @@ mod tests {
                     score: if i == 1 { "-6".into() } else if i == 2 { "+2".into() } else { "E".into() },
                 })
                 .collect(),
+            offseason_since: if n == 0 { Some(Local::now()) } else { None },
         }
     }
 

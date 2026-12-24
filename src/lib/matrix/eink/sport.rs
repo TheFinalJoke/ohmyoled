@@ -27,6 +27,7 @@
 //!
 //! Data source: ESPN (same collector as the LED tile).
 
+use crate::api::collector::within_offseason_window;
 use crate::api::http::shared_client;
 use crate::api::sport::model::{GameStatus, NextGame, SportData, TeamSide};
 use crate::matrix::eink::layout::{
@@ -79,10 +80,10 @@ pub struct EinkSportMatrix {
     /// Team names with a logo fetch currently in flight, so at most one task is
     /// spawned per team even while the fetch is still pending.
     logo_inflight: Arc<Mutex<HashSet<String>>>,
-    /// When `true`, off-season renders a crest + "OFF-SEASON" card; when `false`
-    /// (the default) the tile yields its slot (no repaint) so the panel keeps
-    /// the previous module's content.
-    show_offseason: bool,
+    /// Days after off-season starts to keep rendering a crest + "OFF-SEASON"
+    /// card; past this, the tile yields its slot (no repaint) so the panel
+    /// keeps the previous module's content. 0 yields immediately.
+    offseason_display_days: u64,
     /// Configured team badge URL, fetched for the off-season crest (off-season
     /// payloads carry no per-side `logo_url`).
     offseason_logo_url: Option<String>,
@@ -108,15 +109,16 @@ impl EinkSportMatrix {
             row: Font::load_ttf(&paths.body, scaled_px(22.0, h))?,
             logo_cache: Arc::new(Mutex::new(HashMap::new())),
             logo_inflight: Arc::new(Mutex::new(HashSet::new())),
-            show_offseason: false,
+            offseason_display_days: 7,
             offseason_logo_url: None,
         })
     }
 
-    /// Enable (or disable) the off-season card and supply the team badge URL it
-    /// draws. Builder-style so the registry can chain it onto `new_async`.
-    pub fn with_offseason(mut self, show: bool, logo_url: Option<String>) -> Self {
-        self.show_offseason = show;
+    /// Set how many days the off-season card stays up and supply the team
+    /// badge URL it draws. Builder-style so the registry can chain it onto
+    /// `new_async`.
+    pub fn with_offseason_days(mut self, days: u64, logo_url: Option<String>) -> Self {
+        self.offseason_display_days = days;
         self.offseason_logo_url = logo_url;
         self
     }
@@ -176,7 +178,6 @@ impl EinkSportMatrix {
         let wi = w as i32;
         let hi = h as i32;
         let m = margin(w);
-        let cx = wi / 2;
 
         let content_top = header_band(&mut img, &self.title, &self.row, m, data.sport.display_name(), Some(&data.record), fg);
 
@@ -184,17 +185,10 @@ impl EinkSportMatrix {
 
         match data.current_game(Local::now()) {
             Some(game) => self.draw_scoreboard(&mut img, game, content_top, standings_top, fg),
-            None if data.standings.is_empty() => {
-                self.draw_offseason_card(&mut img, data, content_top, standings_top, fg);
-            }
             None => {
-                // Standings present but no current game — a between-games lull,
-                // not the off-season. Keep the simple label; the table renders
-                // below.
-                let label = "NO UPCOMING GAME".to_string();
-                let bx = cx - badge_width(&self.abbr, &label) / 2;
-                let by = (content_top + standings_top) / 2 - self.abbr.height() / 2;
-                badge(&mut img, &self.abbr, bx, by, &label, fg, true);
+                // No current game — off-season, whether or not ESPN is still
+                // serving last season's standings table below.
+                self.draw_offseason_card(&mut img, data, content_top, standings_top, fg);
             }
         }
 
@@ -373,9 +367,15 @@ impl EinkRenderer for EinkSportMatrix {
     }
 
     async fn render(&mut self, display: &mut EinkDisplay, data: &SportData) -> Result<(), RenderError> {
-        // Off-season + opted out: don't repaint. Leave the previous module's
-        // content on the panel and let the scheduler advance.
-        if data.is_offseason() && !self.show_offseason {
+        // Off-season and past the configured display window (or days=0):
+        // don't repaint. Leave the previous module's content on the panel and
+        // let the scheduler advance.
+        let days = data.offseason_days_at(Local::now());
+        if data.is_offseason() && !within_offseason_window(days, self.offseason_display_days) {
+            // `run_eink` has no pacing of its own — every module's own sleep
+            // before returning is what keeps the scheduler from spinning.
+            // Skipping it here would busy-loop for the entire off-season.
+            tokio::time::sleep(self.cycle_duration()).await;
             return Ok(());
         }
         // Kick off logo fetches in the background — never block the panel on
@@ -510,6 +510,7 @@ mod tests {
                 playoff_note: Some("EAST 1ST ROUND - Game 5 · Series tied 2-2".into()),
             }),
             standings: standings(),
+            offseason_since: None,
         }
     }
 
@@ -532,11 +533,33 @@ mod tests {
             record: "—".into(),
             next_game: None,
             standings: vec![],
+            offseason_since: Some(Local::now()),
         };
         assert!(off.is_offseason());
         let img = r.frame(&off, 800, 480);
         let lit = img.pixels().filter(|p| p.0 != [0, 0, 0]).count();
         assert!(lit > 200, "off-season must still render a card");
+    }
+
+    #[test]
+    fn offseason_renders_card_even_with_stale_standings() {
+        // The bug: ESPN keeps serving last season's standings for months, so a
+        // naive "no game AND no standings" check never fires off-season. The
+        // card must still show, with the stale table scrolling below it.
+        let r = EinkSportMatrix::with_fonts(repo_fonts(), (800, 480)).unwrap();
+        let off = SportData {
+            api: SportApiSource::Espn,
+            sport: SportKind::Baseball,
+            team_name: "Red Sox".into(),
+            record: "81-81".into(),
+            next_game: None,
+            standings: vec![StandingsEntry { position: 1, team_name: "Yankees".into() }],
+            offseason_since: Some(Local::now()),
+        };
+        assert!(off.is_offseason());
+        let img = r.frame(&off, 800, 480);
+        let lit = img.pixels().filter(|p| p.0 != [0, 0, 0]).count();
+        assert!(lit > 200, "off-season card must still render alongside stale standings");
     }
 
     #[test]

@@ -1,9 +1,11 @@
 //! Golf collector — currently ESPN's free PGA scoreboard.
 
-use crate::api::collector::Collector;
+use crate::api::collector::{stamp_offseason_since, Collector};
 use crate::api::error::ApiError;
 use async_trait::async_trait;
+use chrono::{DateTime, Local};
 use std::time::Duration;
+use tokio::sync::Mutex;
 
 pub mod espn;
 
@@ -61,11 +63,24 @@ pub struct GolfData {
     /// `"In Progress"`, `"Final"`, `"Scheduled"`, etc. — copied from ESPN.
     pub status: String,
     pub leaderboard: Vec<LeaderboardEntry>,
+    /// When the collector first observed off-season, held steady across
+    /// subsequent polls; `None` while a tournament is active. Stamped by
+    /// `GolfCollector` via [`crate::api::collector::stamp_offseason_since`] —
+    /// ESPN's scoreboard just goes empty between events with no end date, so
+    /// this is tracked from the collector's own polling history instead.
+    pub offseason_since: Option<DateTime<Local>>,
 }
 
 impl GolfData {
     pub fn is_offseason(&self) -> bool {
         self.leaderboard.is_empty()
+    }
+
+    /// Whole days since off-season started, or `None` while a tournament is
+    /// active (or on the first poll after a restart, before a timestamp has
+    /// been stamped).
+    pub fn offseason_days_at(&self, now: DateTime<Local>) -> Option<i64> {
+        self.offseason_since.map(|since| (now - since).num_days())
     }
 }
 
@@ -84,6 +99,7 @@ impl GolfSource {
 pub struct GolfCollector {
     source: GolfSource,
     refresh: Duration,
+    offseason_since: Mutex<Option<DateTime<Local>>>,
 }
 
 impl GolfCollector {
@@ -91,6 +107,7 @@ impl GolfCollector {
         Self {
             source,
             refresh: Duration::from_secs(120),
+            offseason_since: Mutex::new(None),
         }
     }
 
@@ -112,6 +129,10 @@ impl Collector for GolfCollector {
     }
 
     async fn poll(&self) -> Result<GolfData, ApiError> {
-        self.source.poll().await
+        let mut data = self.source.poll().await?;
+        let now = Local::now();
+        data.offseason_since =
+            stamp_offseason_since(&self.offseason_since, data.is_offseason(), now).await;
+        Ok(data)
     }
 }

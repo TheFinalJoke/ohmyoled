@@ -163,11 +163,13 @@ sport:
       sportsipyid: 0
   - run: true
     sport: golf
-    tour: pga                 # pga | lpga | champions | korn | liv
-    show_offseason: true      # draw an "OFFSEASON" card between events
+    tour: pga                      # pga | lpga | champions | korn | liv
+    offseason_display_days: 7      # days to show the "OFFSEASON" card after
+                                    # the last tournament; 0 = never
   - run: true
     sport: f1
-    show_offseason: true      # draw the champion/"OFFSEASON" card off-season
+    offseason_display_days: 7      # days to show the champion/"OFFSEASON"
+                                    # card after the last race; 0 = never
 
 # ── Sleep mode — schedule-driven, opt-in ────────────────────────────
 # When enabled, blanks BOTH panels and pauses ALL API polling while the

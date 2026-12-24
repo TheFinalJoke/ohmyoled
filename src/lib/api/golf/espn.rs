@@ -86,6 +86,7 @@ fn normalize(tour: GolfTour, resp: ScoreboardResponse) -> GolfData {
             event_name: String::new(),
             status: "No Event".to_string(),
             leaderboard: vec![],
+            offseason_since: None,
         };
     };
 
@@ -113,7 +114,7 @@ fn normalize(tour: GolfTour, resp: ScoreboardResponse) -> GolfData {
         })
         .unwrap_or_default();
 
-    GolfData { tour, event_name: e.name, status, leaderboard }
+    GolfData { tour, event_name: e.name, status, leaderboard, offseason_since: None }
 }
 
 #[cfg(test)]

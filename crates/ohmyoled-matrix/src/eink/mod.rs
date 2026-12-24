@@ -70,10 +70,17 @@ pub struct EinkOptions {
     /// Panel model id, e.g. `"4in2"`, `"7in5_v2"`, `"2in13"`. Drives the
     /// resolution via [`model_dimensions`] and the hardware driver.
     pub model: String,
-    /// Display rotation in degrees (0/90/180/270). Currently informational
-    /// for the terminal backend; honoured by the hardware backend.
+    /// Display rotation in degrees (0/90/180/270). Plumbed through from
+    /// config but **not currently applied by either backend** — neither
+    /// `hardware`'s panel-setting command nor `pack_1bpp`/the terminal
+    /// renderer rotates the composed image. Mount the panel in its native
+    /// orientation until this is implemented.
     pub rotation: u16,
-    /// Luma threshold 0–255: pixels at or above are white, below are black.
+    /// Luma threshold 0–255: pixels at or above `threshold` become black ink
+    /// on the physical page; pixels below stay white (unprinted). See
+    /// [`pack_1bpp`]'s doc for the full polarity rationale (renderers compose
+    /// white-foreground-on-black, which e-paper then inverts to black-ink-
+    /// on-white).
     pub threshold: u8,
     /// Explicit width override. When both `width` and `height` are set they
     /// take precedence over the model-derived resolution — for panels not in
@@ -208,6 +215,14 @@ impl EinkDisplay {
     pub fn with_mode(options: EinkOptions, mode: EinkMode) -> Self {
         let (width, height) = options.dimensions();
         let threshold = options.threshold;
+
+        if options.rotation != 0 {
+            tracing::warn!(
+                "eink: rotation={} configured, but neither backend applies it yet — \
+                 mount the panel in its native orientation",
+                options.rotation
+            );
+        }
 
         let (backend, actual_mode): (Box<dyn EinkBackend>, EinkMode) = match mode {
             EinkMode::Terminal => (

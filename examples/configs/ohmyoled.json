@@ -106,8 +106,8 @@
         "sportsipyid": 0
       }
     },
-    { "run": true, "sport": "golf", "tour": "pga", "show_offseason": true },
-    { "run": true, "sport": "f1", "show_offseason": true }
+    { "run": true, "sport": "golf", "tour": "pga", "offseason_display_days": 7 },
+    { "run": true, "sport": "f1", "offseason_display_days": 7 }
   ],
   "sleep": {
     "enabled": false,

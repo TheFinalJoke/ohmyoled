@@ -139,6 +139,12 @@ pub struct SportData {
     pub record: String,
     pub next_game: Option<NextGame>,
     pub standings: Vec<StandingsEntry>,
+    /// When the collector first observed off-season, held steady across
+    /// subsequent polls; `None` while in-season. Stamped by `SportCollector`
+    /// via [`crate::api::collector::stamp_offseason_since`] — ESPN never
+    /// reports a clean "season ended on X" date, so this is tracked from the
+    /// collector's own polling history instead.
+    pub offseason_since: Option<DateTime<Local>>,
 }
 
 impl SportData {
@@ -149,16 +155,24 @@ impl SportData {
         self.next_game.as_ref().filter(|g| g.is_current(now))
     }
 
-    /// `true` when there's no *current* game and no standings to scroll — the
-    /// renderer falls back to a "{Sport} Offseason" placeholder. Evaluated
-    /// against `now` so a stale `next_event` from ESPN reads as off-season.
+    /// `true` when there's no *current* game. Standings may still be populated
+    /// (ESPN keeps serving last season's final table for months), so the
+    /// renderer uses that to decide what to show inside the off-season card
+    /// rather than whether off-season is true at all. Evaluated against `now`
+    /// so a stale `next_event` from ESPN reads as off-season.
     pub fn is_offseason_at(&self, now: DateTime<Local>) -> bool {
-        self.current_game(now).is_none() && self.standings.is_empty()
+        self.current_game(now).is_none()
     }
 
     /// Convenience wrapper over [`Self::is_offseason_at`] using the wall clock.
     pub fn is_offseason(&self) -> bool {
         self.is_offseason_at(Local::now())
+    }
+
+    /// Whole days since off-season started, or `None` while in-season (or on
+    /// the first poll after a restart, before a timestamp has been stamped).
+    pub fn offseason_days_at(&self, now: DateTime<Local>) -> Option<i64> {
+        self.offseason_since.map(|since| (now - since).num_days())
     }
 }
 
@@ -184,6 +198,7 @@ mod tests {
             record: "0-0".into(),
             next_game: None,
             standings: vec![],
+            offseason_since: None,
         };
         assert!(d.is_offseason());
     }
@@ -215,6 +230,7 @@ mod tests {
             } else {
                 vec![]
             },
+            offseason_since: None,
         }
     }
 
@@ -261,6 +277,18 @@ mod tests {
         let d = data_with(Some(g), true);
         assert!(d.current_game(now).is_some());
         assert!(!d.is_offseason_at(now));
+    }
+
+    #[test]
+    fn offseason_even_when_espn_still_serves_old_standings() {
+        let now = Local::now();
+        // The real off-season shape: no current game, but ESPN keeps serving
+        // last season's standings table for months. Must still read as
+        // off-season — this was the bug (standings.is_empty() was required).
+        let stale = game(now - chrono::Duration::days(60), GameStatus::Final);
+        let d = data_with(Some(stale), true);
+        assert!(d.current_game(now).is_none());
+        assert!(d.is_offseason_at(now));
     }
 
     #[test]
