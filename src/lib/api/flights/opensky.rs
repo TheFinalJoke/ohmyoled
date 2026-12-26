@@ -185,10 +185,15 @@ impl OpenSkyProvider {
             Some(h) => vec![("Authorization", h.as_str())],
             None => vec![],
         };
-        let raw: RawResponse = get_json(&url, &headers).await.map_err(|e| ApiError::Provider {
-            provider: "opensky",
-            msg: e.to_string(),
-        })?;
+        let raw: RawResponse = match get_json(&url, &headers).await {
+            Ok(raw) => raw,
+            Err(ApiError::Http(e)) if e.status() == Some(reqwest::StatusCode::UNAUTHORIZED) => {
+                return Err(self.states_401_error(token.is_some()).await);
+            }
+            Err(e) => {
+                return Err(ApiError::Provider { provider: "opensky", msg: e.to_string() });
+            }
+        };
         Ok(snapshot_from_raw(
             raw,
             self.user_lat,
@@ -196,6 +201,46 @@ impl OpenSkyProvider {
             self.radius_km as f64,
             self.airborne_only,
         ))
+    }
+
+    /// Build the error for a 401 on `states/all` itself (as opposed to the
+    /// OAuth token request, which fails separately in `bearer_token`).
+    /// `was_authenticated` is whether we sent a bearer token on the request
+    /// that got rejected — the two cases have different causes and need
+    /// different messages to be actionable from the log alone:
+    ///
+    /// - Authenticated and still 401: the resource server rejected our
+    ///   token even though we just minted/cached it. Could mean the token
+    ///   genuinely is bad (wrong client, revoked), or — since Keycloak
+    ///   issuing a token doesn't guarantee the resource server has caught
+    ///   up — a newly-created client not fully active yet. Either way, the
+    ///   cached token is worth discarding so the next poll gets a fresh one
+    ///   rather than retrying the same rejected token for up to its full
+    ///   ~30min TTL.
+    /// - Anonymous and 401: OpenSky doesn't document 401 for anonymous
+    ///   access the way it documents 429, but in practice an exhausted
+    ///   daily credit allowance can surface as either — flag the budget as
+    ///   the likely cause.
+    async fn states_401_error(&self, was_authenticated: bool) -> ApiError {
+        if was_authenticated {
+            *self.token.lock().await = None;
+            ApiError::Provider {
+                provider: "opensky",
+                msg: "states/all rejected the OAuth2 bearer token (401) — the cached token was \
+                      discarded so the next poll mints a fresh one. If this persists, check that \
+                      this API client is approved/active on your OpenSky account page; a newly \
+                      created client can take a short time to activate."
+                    .to_string(),
+            }
+        } else {
+            ApiError::Provider {
+                provider: "opensky",
+                msg: "states/all returned 401 for an anonymous request — this usually means the \
+                      anonymous daily credit allowance (400/day) is exhausted. Register a free \
+                      account and set client_id/client_secret for a 4,000/day budget."
+                    .to_string(),
+            }
+        }
     }
 }
 
@@ -423,6 +468,50 @@ mod tests {
             arctic.lomax - arctic.lomin > equator.lomax - equator.lomin,
             "arctic bbox should be wider in longitude than the equator's"
         );
+    }
+
+    /// Run a `Future` to completion without needing `#[tokio::test]`
+    /// (not used elsewhere in this crate yet, and the existing
+    /// multi-thread runtime feature is enough to build one by hand).
+    fn block_on<F: std::future::Future>(f: F) -> F::Output {
+        tokio::runtime::Runtime::new().unwrap().block_on(f)
+    }
+
+    #[test]
+    fn authenticated_401_clears_cached_token_and_names_the_likely_cause() {
+        let p = OpenSkyProvider::new(OpenSkyConfig {
+            client_id: Some("id".into()),
+            client_secret: Some("secret".into()),
+            ..valid_cfg()
+        })
+        .unwrap();
+        block_on(async {
+            *p.token.lock().await = Some(CachedToken {
+                access_token: "stale-token".into(),
+                expires_at: Instant::now() + Duration::from_secs(600),
+            });
+            let err = p.states_401_error(true).await;
+            assert!(
+                err.to_string().contains("OAuth2 bearer token"),
+                "got: {err}"
+            );
+            assert!(
+                p.token.lock().await.is_none(),
+                "the stale cached token should be discarded on a 401"
+            );
+        });
+    }
+
+    #[test]
+    fn anonymous_401_names_the_quota_as_the_likely_cause() {
+        let p = OpenSkyProvider::new(valid_cfg()).unwrap();
+        block_on(async {
+            let err = p.states_401_error(false).await;
+            assert!(
+                err.to_string().contains("anonymous daily credit allowance"),
+                "got: {err}"
+            );
+        });
     }
 
     fn valid_cfg() -> OpenSkyConfig {
